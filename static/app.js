@@ -256,6 +256,13 @@ const companion = {
   uncertainCount: 0,
   hintedChunkIndex: null,
   inFlight: false,
+  // Spoken hint TTS state (ElevenLabs cached on server, with browser fallback)
+  voiceEnabled: true,
+  speakingHint: false,
+  hintAudio: null,
+  hintCooldownUntil: 0,
+  lastAutoSpokenAt: 0,
+  ttsCache: new Map(),
   // Audio capture state (100% transient in memory; never saved)
   stream: null,
   audioCtx: null,
@@ -380,6 +387,7 @@ function renderCompanionSentence() {
 
 function selectCompanionWord(wIdx) {
   if (wIdx < 0 || wIdx >= companion.words.length) return;
+  stopHintSpeech();
   companion.activeWordIndex = wIdx;
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
@@ -413,6 +421,7 @@ function advanceToNextIncompleteWord() {
 function finishWord(wIdx, message) {
   const wp = companion.words[wIdx];
   if (!wp) return;
+  stopHintSpeech();
   companion.completedWords.add(wIdx);
   companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
   companion.uncertainCount = 0;
@@ -448,6 +457,106 @@ function parentCompleteActiveWord() {
   finishWord(companion.activeWordIndex, `Nice! Moving on from "${wp.word}".`);
 }
 
+function stopHintSpeech() {
+  if (companion.hintAudio) {
+    try {
+      companion.hintAudio.pause();
+      companion.hintAudio.currentTime = 0;
+    } catch (e) {}
+    companion.hintAudio = null;
+  }
+  if (window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  companion.speakingHint = false;
+}
+
+function _finishHintSpeech() {
+  companion.speakingHint = false;
+  // Brief cooldown after audio ends so room echo never triggers the mic.
+  companion.hintCooldownUntil = Date.now() + 350;
+  companion.preRoll = [];
+  companion.speechChunks = [];
+  companion.speaking = false;
+  companion.silenceMs = 0;
+  companion.speechMs = 0;
+}
+
+function speakWithBrowserFallback(text) {
+  if (!window.speechSynthesis) {
+    _finishHintSpeech();
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 0.92;
+    utter.pitch = 1.05;
+    utter.onend = _finishHintSpeech;
+    utter.onerror = _finishHintSpeech;
+    window.speechSynthesis.speak(utter);
+  } catch (e) {
+    _finishHintSpeech();
+  }
+}
+
+async function speakHint(text, { force = false } = {}) {
+  const cleaned = (text || "").trim();
+  if (!cleaned) return;
+  if (!force && !companion.voiceEnabled) return;
+
+  stopHintSpeech();
+  // Guard mic while hint voice is playing so it never triggers word/chunk matches.
+  companion.speakingHint = true;
+  companion.preRoll = [];
+  companion.speechChunks = [];
+  companion.speaking = false;
+  companion.silenceMs = 0;
+  companion.speechMs = 0;
+
+  try {
+    let url = companion.ttsCache.get(cleaned);
+    if (!url) {
+      const res = await fetch("/api/companion/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: cleaned }),
+      });
+      if (!res.ok) {
+        // ElevenLabs key not set (or transient error) -> fall back to browser voice.
+        if (!companion.active) {
+          _finishHintSpeech();
+          return;
+        }
+        speakWithBrowserFallback(cleaned);
+        return;
+      }
+      const blob = await res.blob();
+      url = URL.createObjectURL(blob);
+      companion.ttsCache.set(cleaned, url);
+    }
+
+    if (!companion.active) {
+      _finishHintSpeech();
+      return;
+    }
+
+    const audio = new Audio(url);
+    companion.hintAudio = audio;
+    audio.onended = () => {
+      if (companion.hintAudio === audio) companion.hintAudio = null;
+      _finishHintSpeech();
+    };
+    audio.onerror = () => {
+      if (companion.hintAudio === audio) companion.hintAudio = null;
+      speakWithBrowserFallback(cleaned);
+    };
+    await audio.play();
+  } catch (e) {
+    speakWithBrowserFallback(cleaned);
+  }
+}
+
 function showGentleHint() {
   if (!companion.active || !companion.words.length) return;
   const wp = companion.words[companion.activeWordIndex];
@@ -457,12 +566,29 @@ function showGentleHint() {
   if (nextIdx === undefined) {
     const sounds = (wp.sound_indices || []).map((i) => wp.chunks[i].text).join(" · ");
     setCompanionMessage(`Put the sounds together: ${sounds} — now say "${wp.word}"!`);
+    speakHint(
+      wp.blend_spoken_hint ||
+        "You got every sound! Now put them together and say the whole word!",
+      { force: true }
+    );
     return;
   }
   const chunk = wp.chunks[nextIdx];
   companion.hintedChunkIndex = nextIdx;
   setCompanionMessage(`Hint: "${chunk.text}" — ${chunk.hint}.`);
   renderCompanionSentence();
+  speakHint(chunk.spoken_hint || `Try the sound for ${chunk.text}.`, { force: true });
+}
+
+function sayActiveWordAloud() {
+  if (!companion.active || !companion.words.length) return;
+  const wp = companion.words[companion.activeWordIndex];
+  if (!wp) return;
+  setCompanionMessage(`Listen: "${wp.word}" — now you try!`);
+  speakHint(
+    wp.reveal_spoken_hint || `This word is ${wp.word}. Try saying ${wp.word}!`,
+    { force: true }
+  );
 }
 
 function resetActiveWord() {
@@ -472,6 +598,7 @@ function resetActiveWord() {
 
 async function loadCompanionPage(sentence) {
   companion.pageGen += 1;
+  stopHintSpeech();
   const gen = companion.pageGen;
   companion.words = [];
   companion.activeWordIndex = 0;
@@ -552,8 +679,20 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
       companion.uncertainCount = 0;
       companion.hintedChunkIndex = null;
       playGentleChime(m.status === "ready_to_blend" ? "ready" : "chunk");
+      if (m.status === "ready_to_blend" && m.spoken_hint && companion.voiceEnabled) {
+        companion.lastAutoSpokenAt = Date.now();
+        speakHint(m.spoken_hint);
+      }
     } else {
       companion.uncertainCount += 1;
+      if (
+        m.spoken_hint &&
+        companion.voiceEnabled &&
+        Date.now() - companion.lastAutoSpokenAt > 5000
+      ) {
+        companion.lastAutoSpokenAt = Date.now();
+        speakHint(m.spoken_hint);
+      }
     }
     setCompanionMessage(m.message, m.status === "ready_to_blend" && newlyLit);
     renderCompanionSentence();
@@ -571,6 +710,14 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
     companion.hintedChunkIndex = m.next_chunk_index;
     setCompanionMessage(m.hint);
     renderCompanionSentence();
+    if (
+      m.spoken_hint &&
+      companion.voiceEnabled &&
+      Date.now() - companion.lastAutoSpokenAt > 5000
+    ) {
+      companion.lastAutoSpokenAt = Date.now();
+      speakHint(m.spoken_hint);
+    }
   } else {
     setCompanionMessage(m.message || "Take your time — try sounding it out!");
   }
@@ -727,7 +874,16 @@ async function startMicCapture() {
     const INTERIM_MS = 1400;
 
     processor.onaudioprocess = (ev) => {
-      if (!companion.active || companion.micPaused || !companion.modelReady) return;
+      if (
+        !companion.active ||
+        companion.micPaused ||
+        !companion.modelReady ||
+        companion.speakingHint ||
+        Date.now() < companion.hintCooldownUntil
+      ) {
+        $("#mic-dot").classList.remove("hearing");
+        return;
+      }
       const input = ev.inputBuffer.getChannelData(0);
       const copy = new Float32Array(input.length);
       copy.set(input);
@@ -853,6 +1009,13 @@ async function startCompanion() {
     $("#lab-device").textContent = status.gpu_name
       ? `${status.device} (${status.gpu_name})`
       : status.device || "—";
+    try {
+      const ttsRes = await fetch("/api/companion/tts/status");
+      const tts = await ttsRes.json();
+      $("#lab-tts").textContent = tts.configured
+        ? `ElevenLabs (${tts.model_id}, ${tts.cached_clips} cached)`
+        : "Browser voice (set ELEVENLABS_API_KEY in .env for ElevenLabs)";
+    } catch (e) {}
   } catch (e) {
     if (!companion.active) return;
     companion.modelReady = false;
@@ -878,6 +1041,7 @@ async function startCompanion() {
 function stopCompanion() {
   companion.active = false;
   companion.pageGen += 1;
+  stopHintSpeech();
   stopMicCapture();
   $("#companion-toggle").classList.remove("active");
   $("#companion-toggle-label").textContent = "🎤 Read with me";
@@ -906,6 +1070,12 @@ $("#companion-listen-btn").addEventListener("click", () => {
 });
 
 $("#companion-hint-btn").addEventListener("click", showGentleHint);
+$("#companion-say-word-btn").addEventListener("click", sayActiveWordAloud);
+$("#companion-voice-btn").addEventListener("click", () => {
+  companion.voiceEnabled = !companion.voiceEnabled;
+  if (!companion.voiceEnabled) stopHintSpeech();
+  $("#companion-voice-btn").textContent = companion.voiceEnabled ? "🔊 Voice" : "🔇 Muted";
+});
 $("#companion-complete-btn").addEventListener("click", parentCompleteActiveWord);
 $("#companion-reset-btn").addEventListener("click", resetActiveWord);
 $("#companion-lab-btn").addEventListener("click", () => {

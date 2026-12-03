@@ -19,7 +19,9 @@ import soundfile as sf
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import app  # noqa: E402
+import phonics  # noqa: E402
 import speech_engine  # noqa: E402
+import tts_hints  # noqa: E402
 
 
 def _make_wav_bytes(duration_s: float = 0.5, sr: int = 16000) -> bytes:
@@ -123,6 +125,59 @@ class CompanionApiTests(unittest.TestCase):
         self.assertTrue(body["match"]["word_complete"])
         self.assertEqual(body["match"]["match_type"], "whole_word")
         fake_engine.recognize_wav_bytes.assert_called_once()
+
+    def test_spoken_hints_do_not_spoil_target_word(self):
+        for word, chunk_idx in [("cat", 0), ("ship", 0), ("cake", 1), ("dog", 0), ("sun", 0)]:
+            plan = phonics.plan_word(word)
+            spoken = plan.chunks[chunk_idx].spoken_hint.lower()
+            self.assertTrue(spoken, f"Expected spoken hint for {word}")
+            self.assertNotIn(word, spoken, f"Spoken hint spoiled '{word}': {spoken}")
+            self.assertNotIn(word, plan.blend_spoken_hint.lower())
+
+    def test_tts_endpoint_falls_back_when_key_missing(self):
+        with mock.patch.dict(os.environ, {"ELEVENLABS_API_KEY": ""}, clear=False):
+            st = self.client.get("/api/companion/tts/status").get_json()
+            self.assertFalse(st["configured"])
+            self.assertEqual(st["provider"], "browser-fallback")
+
+            res = self.client.post("/api/companion/tts", json={"text": "Try the snake sound!"})
+            self.assertEqual(res.status_code, 503)
+            self.assertEqual(res.get_json()["fallback"], "browser")
+
+    def test_tts_endpoint_returns_mp3_and_caches_locally(self):
+        import tempfile
+
+        fake_mp3 = b"ID3FAKE_ELEVENLABS_MP3_BYTES"
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return fake_mp3
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                mock.patch.object(tts_hints, "CACHE_DIR", tmpdir),
+                mock.patch.dict(os.environ, {"ELEVENLABS_API_KEY": "test-key"}, clear=False),
+                mock.patch("urllib.request.urlopen", return_value=_FakeResp()) as mock_open,
+            ):
+                r1 = self.client.post("/api/companion/tts", json={"text": "Make the quiet shhh sound!"})
+                self.assertEqual(r1.status_code, 200)
+                self.assertEqual(r1.mimetype, "audio/mpeg")
+                self.assertEqual(r1.data, fake_mp3)
+                self.assertEqual(r1.headers.get("X-TTS-Cache"), "miss")
+                self.assertEqual(mock_open.call_count, 1)
+
+                # Second call serves from local cache with zero extra API calls
+                r2 = self.client.post("/api/companion/tts", json={"text": "Make the quiet shhh sound!"})
+                self.assertEqual(r2.status_code, 200)
+                self.assertEqual(r2.data, fake_mp3)
+                self.assertEqual(r2.headers.get("X-TTS-Cache"), "hit")
+                self.assertEqual(mock_open.call_count, 1)
 
 
 if __name__ == "__main__":

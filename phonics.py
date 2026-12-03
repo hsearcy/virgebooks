@@ -29,6 +29,7 @@ class PhonicsChunk:
     ipa_options: List[List[str]]
     cue: str
     hint: str
+    spoken_hint: str = ""
     is_silent: bool = False
     # For silent-e, points to the vowel chunk index that this silent letter modifies.
     partner_index: Optional[int] = None
@@ -53,6 +54,8 @@ class WordPlan:
     # Acceptable whole-word IPA phone sequences (canonical General American IPA).
     whole_word_ipa: List[List[str]] = field(default_factory=list)
     is_sight_word: bool = False
+    blend_spoken_hint: str = ""
+    reveal_spoken_hint: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +69,8 @@ class WordPlan:
             "sound_indices": list(self.sound_indices),
             "whole_word_ipa": [list(seq) for seq in self.whole_word_ipa],
             "is_sight_word": self.is_sight_word,
+            "blend_spoken_hint": self.blend_spoken_hint,
+            "reveal_spoken_hint": self.reveal_spoken_hint,
         }
 
 
@@ -113,6 +118,95 @@ PHONEME_HINTS: Dict[str, Tuple[str, str]] = {
     "ɔɪ": ("oy", 'like "boy"'),
     "ɝ": ("er", 'like "her"'),
 }
+
+
+# Spoken-friendly phonics examples: (primary_example, backup_example, spoken_template).
+# Backup example is chosen whenever the primary example matches the target word
+# so a spoken hint never accidentally gives away the word the child is reading!
+SPOKEN_PHONEME_EXAMPLES: Dict[str, Tuple[str, str, str]] = {
+    "p": ("pig", "pop", "Try the sound at the start of {ex}!"),
+    "b": ("bug", "ball", "Try the bouncy sound at the start of {ex}!"),
+    "t": ("top", "tiger", "Try the quick sound at the start of {ex}!"),
+    "d": ("dog", "duck", "Try the sound at the start of {ex}!"),
+    "k": ("cat", "cup", "Try the sound at the start of {ex}!"),
+    "ɡ": ("goat", "gift", "Try the sound at the start of {ex}!"),
+    "f": ("fish", "fan", "Try the gentle wind sound at the start of {ex}!"),
+    "v": ("van", "vest", "Try the buzzy sound at the start of {ex}!"),
+    "θ": ("thumb", "bath", "Put your tongue softly between your teeth, like in {ex}!"),
+    "ð": ("this", "that", "Try the soft buzzy sound at the start of {ex}!"),
+    "s": ("sun", "sock", "Try the snake sound at the start of {ex}!"),
+    "z": ("zip", "zoo", "Try the busy bee sound at the start of {ex}!"),
+    "ʃ": ("shoe", "ship", "Make the quiet shhh sound, like in {ex}!"),
+    "ʒ": ("measure", "treasure", "Try the soft buzz sound, like in {ex}!"),
+    "h": ("hat", "hop", "Try a warm breath sound, like at the start of {ex}!"),
+    "tʃ": ("cheese", "chip", "Make the train sound, like at the start of {ex}!"),
+    "dʒ": ("jam", "jump", "Try the sound at the start of {ex}!"),
+    "m": ("mat", "moon", "Try the yummy mmm sound at the start of {ex}!"),
+    "n": ("net", "nest", "Try the nose sound at the start of {ex}!"),
+    "ŋ": ("ring", "song", "Try the ringing sound at the end of {ex}!"),
+    "l": ("log", "lamp", "Lift your tongue up, like at the start of {ex}!"),
+    "ɹ": ("red", "rain", "Try the sound at the start of {ex}!"),
+    "w": ("web", "wind", "Make round lips, like at the start of {ex}!"),
+    "j": ("yes", "yellow", "Try the sound at the start of {ex}!"),
+    "æ": ("apple", "ant", "Try the short a sound, like at the start of {ex}!"),
+    "ɛ": ("egg", "elephant", "Try the short e sound, like at the start of {ex}!"),
+    "ɪ": ("igloo", "itch", "Try the short i sound, like at the start of {ex}!"),
+    "ɑ": ("octopus", "otter", "Try the short o sound, like at the start of {ex}!"),
+    "ɔ": ("dog", "paw", "Try the open o sound, like in {ex}!"),
+    "ʌ": ("umbrella", "up", "Try the short u sound, like at the start of {ex}!"),
+    "ʊ": ("book", "foot", "Try the soft oo sound, like in {ex}!"),
+    "ə": ("about", "banana", "Try a soft uh sound!"),
+    "eɪ": ("rain", "cake", "This vowel says its name, A, like in {ex}!"),
+    "i": ("tree", "feet", "This vowel says its name, E, like in {ex}!"),
+    "aɪ": ("kite", "bike", "This vowel says its name, I, like in {ex}!"),
+    "oʊ": ("goat", "boat", "This vowel says its name, O, like in {ex}!"),
+    "u": ("moon", "spoon", "Try the long oo sound, like in {ex}!"),
+    "ju": ("mule", "unicorn", "This vowel says its name, U, like in {ex}!"),
+    "aʊ": ("cow", "owl", "Try the ow sound, like in {ex}!"),
+    "ɔɪ": ("boy", "toy", "Try the oy sound, like in {ex}!"),
+    "ɝ": ("bird", "fern", "Try the er sound, like in {ex}!"),
+}
+
+
+def _spoken_hint_for(
+    ipa_options: Sequence[Sequence[str]],
+    grapheme: str,
+    target_word_lower: str,
+    has_magic_e: bool = False,
+) -> str:
+    if not ipa_options:
+        return ""
+    primary = ipa_options[0]
+    key = primary[0] if len(primary) == 1 else "".join(primary)
+
+    if primary == ["k", "s"]:
+        ex = "box" if target_word_lower == "fox" else "fox"
+        return f"This letter makes two quick sounds together, like at the end of {ex}!"
+    if primary == ["k", "w"]:
+        ex = "quack" if target_word_lower == "queen" else "queen"
+        return f"These two letters together sound like the start of {ex}!"
+    if primary == ["ɑ", "ɹ"]:
+        ex = "car" if target_word_lower == "star" else "star"
+        return f"Make the pirate sound, like in {ex}!"
+    if primary == ["ɔ", "ɹ"]:
+        ex = "corn" if target_word_lower == "fork" else "fork"
+        return f"These letters together sound like in {ex}!"
+
+    entry = SPOKEN_PHONEME_EXAMPLES.get(key)
+    if not entry:
+        return "Take your time and sound out this part!"
+
+    ex1, ex2, tmpl = entry
+    ex = ex2 if target_word_lower == ex1 else ex1
+    body = tmpl.format(ex=ex)
+
+    if has_magic_e:
+        return f"See the magic e at the end? {body}"
+    if len(grapheme) >= 2 and grapheme.lower() in (
+        "sh", "ch", "th", "wh", "ck", "ng", "ai", "ay", "ee", "ea", "oa", "oo", "ph"
+    ):
+        return f"These two letters work together! {body}"
+    return body
 
 
 def _hint_for(ipa_options: Sequence[Sequence[str]], grapheme: str) -> Tuple[str, str]:
@@ -456,25 +550,40 @@ def plan_word(token: str, index: int = 0) -> WordPlan:
     else:
         raw_chunks = _decompose_regular(word)
 
+    # Track which vowel chunk indices have a magic silent-e partner.
+    magic_e_vowels = {
+        partner_idx
+        for _, _, is_silent, partner_idx in raw_chunks
+        if is_silent and partner_idx is not None
+    }
+
     chunks: List[PhonicsChunk] = []
     sound_indices: List[int] = []
     for idx, (text, ipa_opts, is_silent, partner_idx) in enumerate(raw_chunks):
         cue, hint = _hint_for(ipa_opts, text)
+        spoken = _spoken_hint_for(
+            ipa_opts, text, lower, has_magic_e=(idx in magic_e_vowels)
+        )
         if is_silent and partner_idx is not None:
             cue = ""
             hint = f'magic "{text}" helps the vowel say its name'
+            spoken = "The magic e at the end is quiet, and helps the vowel say its name!"
         chunk = PhonicsChunk(
             index=idx,
             text=text,
             ipa_options=[list(opt) for opt in ipa_opts],
             cue=cue,
             hint=hint,
+            spoken_hint=spoken,
             is_silent=is_silent,
             partner_index=partner_idx,
         )
         chunks.append(chunk)
         if not is_silent and ipa_opts:
             sound_indices.append(idx)
+
+    blend_spoken = "You got every sound! Now put them together and say the whole word!"
+    reveal_spoken = f"This word is {word}. Try saying {word}!"
 
     return WordPlan(
         index=index,
@@ -487,6 +596,8 @@ def plan_word(token: str, index: int = 0) -> WordPlan:
         sound_indices=sound_indices,
         whole_word_ipa=_expand_whole_word_ipa(chunks),
         is_sight_word=is_sight,
+        blend_spoken_hint=blend_spoken,
+        reveal_spoken_hint=reveal_spoken,
     )
 
 

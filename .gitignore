@@ -11,3 +11,6 @@ env/
 
 # Local env / secrets
 .env
+
+# Cached ElevenLabs spoken phonics hint audio
+.hint_audio_cache/

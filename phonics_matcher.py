@@ -541,6 +541,7 @@ class MatchResult:
     confidence: float
     message: str
     hint: Optional[str] = None
+    spoken_hint: Optional[str] = None
     recognized_ipa: str = ""
     recognized_phones: List[str] = field(default_factory=list)
 
@@ -567,6 +568,14 @@ def _build_gentle_hint(word_plan: phonics.WordPlan, next_chunk_idx: Optional[int
         return None
     chunk = word_plan.chunks[next_chunk_idx]
     return f'Try "{chunk.text}" — {chunk.hint}.'
+
+
+def _build_spoken_hint(word_plan: phonics.WordPlan, next_chunk_idx: Optional[int]) -> Optional[str]:
+    if next_chunk_idx is None:
+        return word_plan.blend_spoken_hint or "You got every sound! Now put them together and say the whole word!"
+    if next_chunk_idx >= len(word_plan.chunks):
+        return None
+    return word_plan.chunks[next_chunk_idx].spoken_hint or None
 
 
 def match_word_attempt(
@@ -678,6 +687,7 @@ def match_word_attempt(
     if all_chunks_already_lit:
         expanded = _with_silent_partners(word_plan, lit_set)
         hint = _build_gentle_hint(word_plan, None) if uncertain_count >= 1 else None
+        spoken = _build_spoken_hint(word_plan, None) if uncertain_count >= 1 else None
         msg = hint or f'All sounds lit! Now put them together and say "{word_plan.word}".'
         return MatchResult(
             status="ready_to_blend",
@@ -689,6 +699,7 @@ def match_word_attempt(
             confidence=0.0,
             message=msg,
             hint=hint,
+            spoken_hint=spoken,
             recognized_ipa=raw_ipa,
             recognized_phones=flat_phones,
         )
@@ -758,6 +769,7 @@ def match_word_attempt(
                 next_chunk_index=None,
                 confidence=round(best_advance_score, 3),
                 message=f'Nice! Now put the sounds together and say "{word_plan.word}"!',
+                spoken_hint=_build_spoken_hint(word_plan, None),
                 recognized_ipa=raw_ipa,
                 recognized_phones=flat_phones,
             )
@@ -803,6 +815,7 @@ def match_word_attempt(
     #    Offer a gentle hint after a couple of uncertain attempts.
     # ------------------------------------------------------------------
     hint = _build_gentle_hint(word_plan, next_chunk_idx) if uncertain_count >= 1 else None
+    spoken = _build_spoken_hint(word_plan, next_chunk_idx) if uncertain_count >= 1 else None
     msg = (
         hint
         if hint
@@ -818,6 +831,7 @@ def match_word_attempt(
         confidence=0.0,
         message=msg,
         hint=hint,
+        spoken_hint=spoken,
         recognized_ipa=raw_ipa,
         recognized_phones=flat_phones,
     )

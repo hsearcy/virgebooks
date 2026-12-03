@@ -76,8 +76,14 @@
               <button id="companion-listen-btn" class="companion-btn" type="button" title="Pause or resume microphone">
                 ⏸ Pause mic
               </button>
-              <button id="companion-hint-btn" class="companion-btn" type="button" title="Show a gentle phonics hint">
+              <button id="companion-hint-btn" class="companion-btn" type="button" title="Speak a gentle phonics hint">
                 💡 Hint
+              </button>
+              <button id="companion-say-word-btn" class="companion-btn" type="button" title="Read the whole word out loud">
+                🗣️ Say word
+              </button>
+              <button id="companion-voice-btn" class="companion-btn subtle" type="button" title="Toggle spoken hints on/off">
+                🔊 Voice
               </button>
               <button id="companion-complete-btn" class="companion-btn success" type="button" title="Parent helper: mark word done and move on (Space)">
                 ✓ Next word
@@ -100,6 +106,7 @@
             <div class="lab-grid">
               <div><strong>Model:</strong> <span id="lab-model">—</span></div>
               <div><strong>Device:</strong> <span id="lab-device">—</span></div>
+              <div><strong>Voice TTS:</strong> <span id="lab-tts">—</span></div>
               <div><strong>Heard IPA:</strong> <code id="lab-ipa">—</code></div>
               <div><strong>Latency:</strong> <span id="lab-latency">—</span></div>
               <div><strong>Match:</strong> <span id="lab-match">—</span></div>
