@@ -47,19 +47,42 @@ const overlayMsg = $("#overlay-msg");
 const progressWrap = $("#progress-wrap");
 const progressBar = $("#progress-bar");
 
-$("#generate-btn").addEventListener("click", generate);
+const LEVEL_STORAGE_KEY = "virgebooks.readingLevel";
 
-// Populate the reading-level dropdown from the server (single source of truth).
+function readSavedLevel() {
+  try {
+    return window.localStorage.getItem(LEVEL_STORAGE_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function saveSelectedLevel(levelId) {
+  if (!levelId) return;
+  try {
+    window.localStorage.setItem(LEVEL_STORAGE_KEY, levelId);
+  } catch (e) {
+    // Ignore storage errors (e.g. private browsing restrictions).
+  }
+}
+
+$("#generate-btn").addEventListener("click", generate);
+$("#level").addEventListener("change", (e) => saveSelectedLevel(e.target.value));
+
+// Populate the reading-level dropdown from the server (single source of truth),
+// defaulting to the last level chosen on this browser if still valid.
 async function loadLevels() {
   const sel = $("#level");
   try {
     const { default: def, levels } = await (await fetch("/api/levels")).json();
+    const saved = readSavedLevel();
+    const initial = levels.some((lvl) => lvl.id === saved) ? saved : def;
     sel.innerHTML = "";
     for (const lvl of levels) {
       const opt = document.createElement("option");
       opt.value = lvl.id;
       opt.textContent = lvl.label;
-      if (lvl.id === def) opt.selected = true;
+      if (lvl.id === initial) opt.selected = true;
       sel.appendChild(opt);
     }
   } catch (e) {
@@ -71,6 +94,7 @@ async function generate() {
   const instructions = $("#instructions").value;
   const pages = parseInt($("#page-count").value, 10);
   const level = $("#level").value;
+  saveSelectedLevel(level);
   $("#generate-btn").disabled = true;
   overlay.classList.remove("hidden");
   overlayMsg.textContent = "Getting ready...";
