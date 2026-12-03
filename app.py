@@ -23,7 +23,7 @@ import time
 import tempfile
 import uuid
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 try:
     from google import genai
@@ -31,6 +31,15 @@ try:
 except ImportError:  # pragma: no cover - surfaced clearly at runtime
     genai = None
     types = None
+
+import phonics
+import phonics_matcher
+import tts_hints
+
+try:
+    import speech_engine
+except ImportError:  # pragma: no cover - optional local speech deps
+    speech_engine = None
 
 # --- Configuration ---------------------------------------------------------
 
@@ -757,6 +766,167 @@ def api_job_status(job_id):
     if not status:
         return jsonify({"error": "not found"}), 404
     return jsonify(status)
+
+
+# --- Local Reading Companion Routes ----------------------------------------
+
+@app.route("/api/companion/status")
+def api_companion_status():
+    """Report local phonetic speech model status and privacy guarantees."""
+    tts_info = tts_hints.status()
+    if speech_engine is None:
+        return jsonify(
+            {
+                "available": False,
+                "loaded": False,
+                "loading": False,
+                "model_id": None,
+                "device": "none",
+                "audio_retained": False,
+                "local_only": True,
+                "tts": tts_info,
+                "error": (
+                    "Local speech dependencies are not installed. "
+                    "Install requirements-companion.txt to enable listening."
+                ),
+            }
+        )
+    st = speech_engine.get_engine().status()
+    st["tts"] = tts_info
+    return jsonify(st)
+
+
+@app.route("/api/companion/tts/status")
+def api_companion_tts_status():
+    """Report spoken-hint TTS configuration (ElevenLabs vs browser fallback)."""
+    return jsonify(tts_hints.status())
+
+
+@app.route("/api/companion/tts", methods=["POST"])
+def api_companion_tts():
+    """Synthesize a short spoken phonics hint via ElevenLabs (with local MP3 cache)."""
+    body = request.get_json(silent=True) or {}
+    text = (body.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Missing hint text."}), 400
+    if not tts_hints.get_config()["configured"]:
+        return jsonify(
+            {
+                "error": "ELEVENLABS_API_KEY is not configured.",
+                "fallback": "browser",
+            }
+        ), 503
+    try:
+        audio_bytes, from_cache = tts_hints.synthesize_hint_mp3(text)
+    except Exception as exc:
+        return jsonify({"error": str(exc), "fallback": "browser"}), 502
+    resp = Response(audio_bytes, mimetype="audio/mpeg")
+    resp.headers["X-TTS-Cache"] = "hit" if from_cache else "miss"
+    return resp
+
+
+@app.route("/api/companion/preload", methods=["POST"])
+def api_companion_preload():
+    """Load the local phonetic model into memory on demand."""
+    if speech_engine is None:
+        return jsonify({"error": "Local speech dependencies are not installed."}), 503
+    engine = speech_engine.get_engine()
+    try:
+        engine.load()
+    except Exception as exc:
+        return jsonify({"error": str(exc), "status": engine.status()}), 500
+    return jsonify(engine.status())
+
+
+@app.route("/api/companion/plan", methods=["POST"])
+def api_companion_plan():
+    """Decompose a sentence into words and phonics sound chunks."""
+    body = request.get_json(silent=True) or {}
+    sentence = body.get("sentence", "")
+    words = [wp.to_dict() for wp in phonics.plan_sentence(sentence)]
+    return jsonify({"sentence": sentence, "words": words})
+
+
+@app.route("/api/companion/recognize", methods=["POST"])
+def api_companion_recognize():
+    """Recognize an in-memory audio clip against the active target word.
+
+    Accepts either:
+      - multipart/form-data with 'audio' (WAV bytes, never saved to disk),
+        'word', optional 'lit_chunks' (JSON list of ints), and 'uncertain_count'.
+      - application/json with 'word', 'ipa' (direct IPA dry-run for testing),
+        optional 'frame_probs', 'lit_chunks', and 'uncertain_count'.
+    """
+    if request.is_json:
+        body = request.get_json(silent=True) or {}
+        word_token = (body.get("word") or "").strip()
+        if not word_token:
+            return jsonify({"error": "Missing target word."}), 400
+        lit_chunks = body.get("lit_chunks") or []
+        uncertain_count = int(body.get("uncertain_count") or 0)
+        raw_ipa = body.get("ipa") or ""
+        frame_probs = body.get("frame_probs") or {}
+        rec_dict = {
+            "ipa": raw_ipa,
+            "frame_probs": frame_probs,
+            "inference_ms": 0.0,
+            "audio_duration_ms": 0.0,
+            "rms": 0.0,
+            "is_silent": not bool(raw_ipa.strip()),
+            "device": "dry-run",
+            "model_id": "dry-run",
+        }
+    else:
+        word_token = (request.form.get("word") or "").strip()
+        if not word_token:
+            return jsonify({"error": "Missing target word."}), 400
+        try:
+            lit_chunks = json.loads(request.form.get("lit_chunks") or "[]")
+        except (ValueError, TypeError):
+            lit_chunks = []
+        try:
+            uncertain_count = int(request.form.get("uncertain_count") or "0")
+        except ValueError:
+            uncertain_count = 0
+
+        audio_file = request.files.get("audio")
+        if audio_file is None:
+            return jsonify({"error": "Missing audio payload."}), 400
+        if speech_engine is None:
+            return jsonify({"error": "Local speech dependencies are not installed."}), 503
+
+        # Read audio strictly into RAM; never write the child's audio to disk.
+        audio_bytes = audio_file.read()
+        if not audio_bytes:
+            return jsonify({"error": "Empty audio payload."}), 400
+
+        try:
+            rec = speech_engine.get_engine().recognize_wav_bytes(audio_bytes)
+        except Exception as exc:
+            return jsonify({"error": f"Speech recognition failed: {exc}"}), 500
+        finally:
+            del audio_bytes
+
+        raw_ipa = rec.ipa
+        frame_probs = rec.frame_probs
+        rec_dict = rec.to_dict()
+
+    word_plan = phonics.plan_word(word_token)
+    match = phonics_matcher.match_word_attempt(
+        word_plan=word_plan,
+        raw_ipa=raw_ipa,
+        lit_chunk_indices=lit_chunks,
+        frame_probs=frame_probs,
+        uncertain_count=uncertain_count,
+    )
+    return jsonify(
+        {
+            "word": word_plan.to_dict(),
+            "match": match.to_dict(),
+            "recognition": rec_dict,
+            "audio_retained": False,
+        }
+    )
 
 
 if __name__ == "__main__":
