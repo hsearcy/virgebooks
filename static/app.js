@@ -303,8 +303,10 @@ const companion = {
   explainedBlendOnce: false,
   speakingHint: false,
   hintAudio: null,
+  hintStartedAt: 0,
   hintCooldownUntil: 0,
   lastAutoSpokenAt: 0,
+  lastProgressAt: 0,
   ttsCache: new Map(),
   // Audio capture state (100% transient in memory; never saved)
   stream: null,
@@ -312,11 +314,15 @@ const companion = {
   processor: null,
   source: null,
   chimeCtx: null,
+  noiseFloor: 0.008,
+  bargeFrames: 0,
+  bargeBuffer: [],
   preRoll: [],
   speechChunks: [],
   speaking: false,
   silenceMs: 0,
   speechMs: 0,
+  activeSpeechMs: 0,
   lastInterimMs: 0,
 };
 
@@ -438,6 +444,7 @@ function selectCompanionWord(wIdx) {
   companion.activeWordIndex = wIdx;
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
+  companion.lastProgressAt = Date.now();
   companion.pendingSegments = [];
   for (const key of Array.from(companion.autoHintedChunks)) {
     if (key.startsWith(`${wIdx}:`)) companion.autoHintedChunks.delete(key);
@@ -510,6 +517,7 @@ function finishWord(wIdx, message) {
   companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
+  companion.lastProgressAt = Date.now();
   companion.pendingSegments = [];
   renderCompanionSentence();
 
@@ -544,6 +552,7 @@ function finishWord(wIdx, message) {
     if (!companion.active || companion.pageGen !== gen) return;
     if (advanceToNextIncompleteWord()) {
       const nextWp = companion.words[companion.activeWordIndex];
+      companion.lastProgressAt = Date.now();
       setCompanionMessage(`Next word: "${nextWp.word}"`);
       renderCompanionSentence();
     }
@@ -569,17 +578,22 @@ function stopHintSpeech() {
     try { window.speechSynthesis.cancel(); } catch (e) {}
   }
   companion.speakingHint = false;
+  companion.bargeFrames = 0;
+  companion.bargeBuffer = [];
 }
 
 function _finishHintSpeech() {
   companion.speakingHint = false;
-  // Brief cooldown after audio ends so room echo never triggers the mic.
-  companion.hintCooldownUntil = Date.now() + 350;
+  companion.bargeFrames = 0;
+  companion.bargeBuffer = [];
+  // Short cooldown after natural playback end so trailing room echo decays.
+  companion.hintCooldownUntil = Date.now() + 180;
   companion.preRoll = [];
   companion.speechChunks = [];
   companion.speaking = false;
   companion.silenceMs = 0;
   companion.speechMs = 0;
+  companion.activeSpeechMs = 0;
 }
 
 function speakWithBrowserFallback(text) {
@@ -608,14 +622,19 @@ async function speakHint(text, { force = false } = {}) {
   if (!force && !companion.voiceEnabled) return;
 
   stopHintSpeech();
-  // Guard mic while hint voice is playing so it never triggers word/chunk matches.
+  // Guard against hint audio self-triggering while still allowing the reader to
+  // barge in over the hint if they start speaking clearly.
   companion.speakingHint = true;
+  companion.hintStartedAt = Date.now();
+  companion.bargeFrames = 0;
+  companion.bargeBuffer = [];
   companion.pendingSegments = [];
   companion.preRoll = [];
   companion.speechChunks = [];
   companion.speaking = false;
   companion.silenceMs = 0;
   companion.speechMs = 0;
+  companion.activeSpeechMs = 0;
 
   try {
     let url = companion.ttsCache.get(cleaned);
@@ -710,6 +729,7 @@ async function loadCompanionPage(sentence) {
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
   companion.autoHintedChunks = new Set();
+  companion.lastProgressAt = Date.now();
   companion.pendingSegments = [];
   companion.speechChunks = [];
   companion.speaking = false;
@@ -783,6 +803,7 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
     if (newlyLit) {
       companion.uncertainCount = 0;
       companion.hintedChunkIndex = null;
+      companion.lastProgressAt = Date.now();
       playGentleChime(m.status === "ready_to_blend" ? "ready" : "chunk");
       if (
         m.status === "ready_to_blend" &&
@@ -811,19 +832,32 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
     return;
   }
 
+  // Ignore quiet background breaths / tiny noise blips so they never count
+  // as missed reading attempts or trigger unwanted spoken hints.
+  const phones = m.recognized_phones || [];
+  const clipRms = (data.recognition && data.recognition.rms) || 0;
+  const isFaintNoiseBlip =
+    clipRms < 0.024 &&
+    (phones.length === 0 ||
+      (phones.length === 1 && (phones[0] === "h" || phones[0] === "ʔ" || phones[0] === "ə")));
+  if (isFaintNoiseBlip) return;
+
   // Uncertain / listening: stay calm & encouraging, never mark wrong.
-  // Speak an automatic phonics hint at most ONCE per chunk on this word
-  // (after 2 finalized uncertain attempts); tapping 💡 Hint still speaks anytime.
+  // Speak an automatic phonics hint at most ONCE per chunk on this word, and
+  // only after genuine struggle (3+ real speech attempts and >=4.5s without
+  // progress). Tapping 💡 Hint still speaks immediately anytime.
   companion.uncertainCount += 1;
   if (m.hint && m.next_chunk_index !== null && m.next_chunk_index !== undefined) {
     companion.hintedChunkIndex = m.next_chunk_index;
     setCompanionMessage(m.hint);
     renderCompanionSentence();
     const chunkKey = `${expectedWordIdx}:${m.next_chunk_index}`;
+    const stuckLongEnough = Date.now() - companion.lastProgressAt >= 4500;
     if (
       m.spoken_hint &&
       companion.voiceEnabled &&
-      companion.uncertainCount >= 2 &&
+      companion.uncertainCount >= 3 &&
+      stuckLongEnough &&
       !companion.autoHintedChunks.has(chunkKey)
     ) {
       companion.autoHintedChunks.add(chunkKey);
@@ -1014,28 +1048,26 @@ async function startMicCapture() {
     companion.processor = processor;
     companion.preRoll = [];
     companion.speechChunks = [];
+    companion.bargeFrames = 0;
+    companion.bargeBuffer = [];
+    companion.noiseFloor = 0.008;
     companion.speaking = false;
     companion.silenceMs = 0;
     companion.speechMs = 0;
+    companion.activeSpeechMs = 0;
     companion.lastInterimMs = 0;
 
     const frameMs = (2048 / ctx.sampleRate) * 1000;
-    const START_RMS = 0.015;
-    const CONT_RMS = 0.011;
     // Short 220ms pause threshold + 420ms interim checks so quick sounding-out
-    // ("c" ... "a" ... "t" with subsecond pauses) lights up responsively.
+    // ("c" ... "a" ... "t" with subsecond pauses) lights up responsively, while
+    // an adaptive noise floor + minimum active speech duration filters room noise.
     const END_SILENCE_MS = 220;
     const MAX_SPEECH_MS = 2600;
     const INTERIM_MS = 420;
+    const MIN_ACTIVE_SPEECH_MS = 95;
 
     processor.onaudioprocess = (ev) => {
-      if (
-        !companion.active ||
-        companion.micPaused ||
-        !companion.modelReady ||
-        companion.speakingHint ||
-        Date.now() < companion.hintCooldownUntil
-      ) {
+      if (!companion.active || companion.micPaused || !companion.modelReady) {
         $("#mic-dot").classList.remove("hearing");
         return;
       }
@@ -1047,44 +1079,97 @@ async function startMicCapture() {
       for (let i = 0; i < copy.length; i++) sumSq += copy[i] * copy[i];
       const rms = Math.sqrt(sumSq / copy.length);
 
-      $("#mic-dot").classList.toggle("hearing", rms > START_RMS);
+      // While a spoken hint is playing: never send speaker bleed to recognition,
+      // but allow the child to barge in by speaking clearly (~85ms above
+      // bargeRms), immediately cutting off the hint and capturing her speech.
+      if (companion.speakingHint) {
+        const bargeRms = Math.max(0.036, companion.noiseFloor * 4.2);
+        const pastStartup = Date.now() - companion.hintStartedAt >= 150;
+        if (pastStartup && rms >= bargeRms) {
+          companion.bargeFrames += 1;
+          companion.bargeBuffer.push(copy);
+          while (companion.bargeBuffer.length > 3) companion.bargeBuffer.shift();
+          $("#mic-dot").classList.add("hearing");
+          if (companion.bargeFrames >= 2) {
+            const onsetChunks = companion.bargeBuffer.slice();
+            stopHintSpeech();
+            companion.speaking = true;
+            companion.speechChunks = onsetChunks;
+            companion.preRoll = [];
+            companion.silenceMs = 0;
+            companion.speechMs = onsetChunks.length * frameMs;
+            companion.activeSpeechMs = companion.speechMs;
+            companion.lastInterimMs = 0;
+          }
+        } else {
+          companion.bargeFrames = 0;
+          companion.bargeBuffer = [];
+          $("#mic-dot").classList.remove("hearing");
+        }
+        return;
+      }
+
+      if (Date.now() < companion.hintCooldownUntil) {
+        $("#mic-dot").classList.remove("hearing");
+        return;
+      }
+
+      const startRms = Math.max(0.022, companion.noiseFloor * 2.8);
+      const contRms = Math.max(0.014, companion.noiseFloor * 1.9);
+
+      $("#mic-dot").classList.toggle("hearing", rms >= startRms);
 
       if (!companion.speaking) {
+        if (rms < startRms) {
+          // Track ambient room noise slowly so background noise doesn't trigger VAD.
+          companion.noiseFloor = Math.min(
+            0.04,
+            Math.max(0.004, companion.noiseFloor * 0.96 + rms * 0.04)
+          );
+        }
         companion.preRoll.push(copy);
         // Keep ~170ms of pre-roll so initial consonants (/k/, /p/, /t/) are never clipped.
         while (companion.preRoll.length > 4) companion.preRoll.shift();
-        if (rms > START_RMS) {
+        if (rms >= startRms) {
           companion.speaking = true;
           companion.speechChunks = companion.preRoll.slice();
           companion.preRoll = [];
           companion.silenceMs = 0;
           companion.speechMs = frameMs;
+          companion.activeSpeechMs = frameMs;
           companion.lastInterimMs = 0;
         }
       } else {
         companion.speechChunks.push(copy);
         companion.speechMs += frameMs;
-        if (rms < CONT_RMS) {
+        if (rms < contRms) {
           companion.silenceMs += frameMs;
         } else {
           companion.silenceMs = 0;
+          companion.activeSpeechMs += frameMs;
         }
 
         const shouldFlush =
           companion.silenceMs >= END_SILENCE_MS || companion.speechMs >= MAX_SPEECH_MS;
         const shouldInterim =
           !shouldFlush &&
+          companion.activeSpeechMs >= 150 &&
           companion.speechMs - companion.lastInterimMs >= INTERIM_MS &&
           !companion.inFlight;
 
         if (shouldFlush) {
-          const blob = encodeWav16k(companion.speechChunks, ctx.sampleRate);
+          const hadRealSpeech = companion.activeSpeechMs >= MIN_ACTIVE_SPEECH_MS;
+          const chunksToSend = hadRealSpeech ? companion.speechChunks : null;
           companion.speaking = false;
           companion.speechChunks = [];
           companion.silenceMs = 0;
           companion.speechMs = 0;
+          companion.activeSpeechMs = 0;
           companion.lastInterimMs = 0;
-          sendAudioSegment(blob, { isInterim: false });
+          if (chunksToSend) {
+            const blob = encodeWav16k(chunksToSend, ctx.sampleRate);
+            sendAudioSegment(blob, { isInterim: false });
+          }
         } else if (shouldInterim) {
           companion.lastInterimMs = companion.speechMs;
           const blob = encodeWav16k(companion.speechChunks, ctx.sampleRate);
