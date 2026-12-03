@@ -176,7 +176,14 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
   padding: 18px;
   display: flex; flex-direction: column; align-items: center;
 }
+.page.cover-page {
+  border: 4px solid #ffd7b5;
+}
+.page.cover-page .sentence {
+  font-size: clamp(1.9rem, 5.8vw, 2.8rem);
+}
 .page-image-wrap {
+  position: relative;
   width: 100%; aspect-ratio: 1 / 1;
   background: #ffeede; border-radius: 16px; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
@@ -381,6 +388,49 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 .companion-privacy {
   font-size: 0.8rem;
   color: #9c8a75;
+}
+
+.book-finish-bar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+  animation: gentleFadeIn 0.35s ease;
+}
+@keyframes gentleFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.confetti-bit {
+  position: absolute;
+  top: -18px;
+  opacity: 0;
+  animation: confettiDrift var(--dur, 2.4s) ease-out var(--delay, 0s) forwards;
+}
+@keyframes confettiDrift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.7);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 24px), 340px) rotate(var(--rot, 180deg)) scale(1);
+  }
 }
 
 .companion-lab {

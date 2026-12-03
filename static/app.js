@@ -134,6 +134,19 @@ async function openBook(storyId) {
   } catch (e) {
     return;
   }
+  const origPages = currentStory.pages || [];
+  const coverImage =
+    currentStory.cover ||
+    (origPages.find((p) => p.image) || {}).image ||
+    null;
+  currentStory.pages = [
+    {
+      sentence: currentStory.title || "A Story",
+      image: coverImage,
+      isCover: true,
+    },
+    ...origPages,
+  ];
   pageIndex = 0;
   buildDots();
   show("reader");
@@ -143,6 +156,8 @@ async function openBook(storyId) {
 function renderPage() {
   if (!currentStory) return;
   const page = currentStory.pages[pageIndex];
+  const pageEl = $("#reader .page");
+  if (pageEl) pageEl.classList.toggle("cover-page", Boolean(page.isCover));
   const img = $("#page-image");
   if (page.image) {
     img.src = `/stories/${currentStory.id}/${page.image}`;
@@ -152,6 +167,7 @@ function renderPage() {
     img.style.visibility = "hidden";
   }
   $("#next").classList.remove("pulse-ready");
+  clearBookCelebration();
   if (companion.active) {
     loadCompanionPage(page.sentence);
   } else {
@@ -285,24 +301,28 @@ function playGentleChime(kind) {
     const ctx = companion.chimeCtx;
     if (ctx.state === "suspended") ctx.resume();
     const notes =
-      kind === "word"
-        ? [523.25, 659.25, 783.99]
-        : kind === "ready"
-          ? [587.33, 739.99]
-          : [587.33];
+      kind === "book"
+        ? [523.25, 659.25, 783.99, 987.77, 1046.5]
+        : kind === "word"
+          ? [523.25, 659.25, 783.99]
+          : kind === "ready"
+            ? [587.33, 739.99]
+            : [587.33];
+    const step = kind === "book" ? 0.11 : 0.08;
+    const dur = kind === "book" ? 0.42 : 0.22;
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "triangle";
       osc.frequency.value = freq;
-      const start = ctx.currentTime + idx * 0.08;
+      const start = ctx.currentTime + idx * step;
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.exponentialRampToValueAtTime(0.07, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(start);
-      osc.stop(start + 0.24);
+      osc.stop(start + dur + 0.03);
     });
   } catch (e) {
     // Audio feedback is purely optional.
@@ -418,6 +438,39 @@ function advanceToNextIncompleteWord() {
   return false;
 }
 
+function clearBookCelebration() {
+  $("#book-finish-bar").classList.add("hidden");
+  const existing = document.querySelector(".confetti-layer");
+  if (existing) existing.remove();
+}
+
+function launchBookCelebration() {
+  clearBookCelebration();
+  const wrap = $("#page-image").parentElement;
+  if (wrap) {
+    const layer = document.createElement("div");
+    layer.className = "confetti-layer";
+    const colors = ["#ff8a5c", "#6cc4a1", "#ffd76a", "#8ecae6", "#cdb4db", "#f4a261"];
+    const shapes = ["✦", "●", "★", "✿", "◆"];
+    for (let i = 0; i < 28; i++) {
+      const bit = document.createElement("span");
+      bit.className = "confetti-bit";
+      bit.textContent = shapes[i % shapes.length];
+      bit.style.left = `${4 + Math.random() * 92}%`;
+      bit.style.color = colors[i % colors.length];
+      bit.style.fontSize = `${14 + Math.round(Math.random() * 14)}px`;
+      bit.style.setProperty("--dur", `${1.9 + Math.random() * 1.1}s`);
+      bit.style.setProperty("--delay", `${Math.random() * 0.45}s`);
+      bit.style.setProperty("--drift", `${Math.round((Math.random() - 0.5) * 90)}px`);
+      bit.style.setProperty("--rot", `${Math.round((Math.random() - 0.5) * 320)}deg`);
+      layer.appendChild(bit);
+    }
+    wrap.appendChild(layer);
+    setTimeout(() => layer.remove(), 3600);
+  }
+  $("#book-finish-bar").classList.remove("hidden");
+}
+
 function finishWord(wIdx, message) {
   const wp = companion.words[wIdx];
   if (!wp) return;
@@ -426,20 +479,35 @@ function finishWord(wIdx, message) {
   companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
-  playGentleChime("word");
   renderCompanionSentence();
 
   const gen = companion.pageGen;
   const allDone = companion.completedWords.size >= companion.words.length;
   if (allDone) {
-    setCompanionMessage("⭐ Great reading! Tap the arrow for the next page.", true);
-    if (pageIndex < currentStory.pages.length - 1) {
+    const isLastPage = pageIndex >= currentStory.pages.length - 1;
+    if (isLastPage) {
+      playGentleChime("book");
+      launchBookCelebration();
+      setCompanionMessage("📖 You read the whole story! What was your favorite part?", true);
+      if (companion.voiceEnabled) {
+        speakHint("You read the whole story! What was your favorite part?");
+      }
+    } else {
+      playGentleChime("word");
+      const isCover = Boolean(currentStory.pages[pageIndex]?.isCover);
+      setCompanionMessage(
+        isCover
+          ? "📖 Ready to open the book! Tap the arrow for page 1."
+          : "📖 Page finished! Tap the arrow for the next page.",
+        true
+      );
       $("#next").classList.add("pulse-ready");
     }
     return;
   }
 
-  setCompanionMessage(message || `Awesome! "${wp.word}"!`, true);
+  playGentleChime("word");
+  setCompanionMessage(message || `You read "${wp.word}"!`, true);
   setTimeout(() => {
     if (!companion.active || companion.pageGen !== gen) return;
     if (advanceToNextIncompleteWord()) {
@@ -489,7 +557,9 @@ function speakWithBrowserFallback(text) {
   }
   try {
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    // Strip ElevenLabs v4 inline /IPA/ markers so browser TTS reads cleanly.
+    const plain = (text || "").replace(/,?\s*\/[^/]+\/,?/g, "").replace(/\s+/g, " ").trim();
+    const utter = new SpeechSynthesisUtterance(plain || text);
     utter.rate = 0.92;
     utter.pitch = 1.05;
     utter.onend = _finishHintSpeech;
@@ -1043,6 +1113,7 @@ function stopCompanion() {
   companion.pageGen += 1;
   stopHintSpeech();
   stopMicCapture();
+  clearBookCelebration();
   $("#companion-toggle").classList.remove("active");
   $("#companion-toggle-label").textContent = "🎤 Read with me";
   $("#companion-controls").classList.add("hidden");
@@ -1078,6 +1149,14 @@ $("#companion-voice-btn").addEventListener("click", () => {
 });
 $("#companion-complete-btn").addEventListener("click", parentCompleteActiveWord);
 $("#companion-reset-btn").addEventListener("click", resetActiveWord);
+$("#book-read-again-btn").addEventListener("click", () => {
+  if (!currentStory) return;
+  pageIndex = 0;
+  renderPage();
+});
+$("#book-shelf-btn").addEventListener("click", () => {
+  $("#close-book").click();
+});
 $("#companion-lab-btn").addEventListener("click", () => {
   $("#companion-lab").classList.toggle("hidden");
 });

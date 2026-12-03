@@ -23,8 +23,9 @@ CACHE_DIR = os.path.join(BASE_DIR, ".hint_audio_cache")
 
 # Default warm, friendly voice ("Sarah"). Any ElevenLabs voice ID can be
 # configured via VB_ELEVENLABS_VOICE_ID in .env.
+# eleven_v4_turbo natively supports inline /IPA/ phonemes for accurate phonics hints.
 DEFAULT_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
-DEFAULT_MODEL_ID = "eleven_flash_v2_5"
+DEFAULT_MODEL_ID = "eleven_v4_turbo"
 MAX_TEXT_CHARS = 280
 
 
@@ -87,18 +88,18 @@ def synthesize_hint_mp3(text: str) -> Tuple[bytes, bool]:
             return f.read(), True
 
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{cfg['voice_id']}"
-    payload = json.dumps(
-        {
-            "text": cleaned,
-            "model_id": cfg["model_id"],
-            "voice_settings": {
-                "stability": 0.58,
-                "similarity_boost": 0.75,
-                "style": 0.2,
-                "use_speaker_boost": True,
-            },
+    body: dict = {
+        "text": cleaned,
+        "model_id": cfg["model_id"],
+    }
+    if not cfg["model_id"].startswith(("eleven_v3", "eleven_v4")):
+        body["voice_settings"] = {
+            "stability": 0.58,
+            "similarity_boost": 0.75,
+            "style": 0.2,
+            "use_speaker_boost": True,
         }
-    ).encode("utf-8")
+    payload = json.dumps(body).encode("utf-8")
 
     req = urllib.request.Request(
         url,
