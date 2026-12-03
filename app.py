@@ -895,7 +895,7 @@ def api_companion_recognize():
         if speech_engine is None:
             return jsonify({"error": "Local speech dependencies are not installed."}), 503
 
-        # Read audio strictly into RAM; never write Virginia's audio to disk.
+        # Read audio strictly into RAM; never write the child's audio to disk.
         audio_bytes = audio_file.read()
         if not audio_bytes:
             return jsonify({"error": "Empty audio payload."}), 400

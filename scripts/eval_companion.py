@@ -14,7 +14,7 @@ then evaluates:
 
 IMPORTANT CAVEAT:
   Piper generates clean adult-like synthetic speech (en_US-lessac-medium), NOT
-  real young child speech. Real accuracy on Virginia's voice, articulation,
+  real young child speech. Real accuracy on a child's voice, articulation,
   whispered consonants, pauses, and room acoustics still requires live validation.
 """
 

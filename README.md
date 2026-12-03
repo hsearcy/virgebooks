@@ -69,8 +69,100 @@ and tablets/phones on the same network) through a web browser.
 - **Make a story:** Optionally type what it should be about (e.g. *"a pig and a red hat"*),
   pick a **reading level** and how many pages, and tap **Make a story**. Leave the box
   empty for a surprise.
-- **Read a story:** Tap a book on the shelf. Tap the **left or right half of the picture**
-  (or the big arrows / keyboard arrows) to turn pages — one sentence at a time.
+- **Read a story:** Tap a book on the shelf. Books open on a cover page showing the title
+  and cover art; tap the **left or right half of the picture** (or the big arrows / keyboard
+  arrows) to turn pages — one sentence at a time.
+- **Read with me (local phonics companion):** Tap **🎤 Read with me** while reading any book.
+  The child can sound out a word chunk by chunk (`c / a / t`, `sh / i / p`, `f / r / o / g`)
+  and watch each sound light up before blending the whole word, or read the whole word directly.
+  Parent controls let you tap any word to jump to it, press **💡 Hint** / **🗣️ Say word**, or
+  hit **✓ Next word** (`Space`/`Enter`) anytime.
+
+## Local Reading Companion & Home Server Setup
+
+Speech recognition runs **100% locally** using [`drivendata/pasketti-phonetic`](https://huggingface.co/drivendata/pasketti-phonetic)
+(a WavLM-large CTC model trained on child speech, ~1.26 GB in fp32). Microphone audio is decoded
+in RAM and immediately discarded — no recordings are saved to disk and no external speech-to-text
+APIs are used.
+
+One host machine (such as a home server or desktop with a GPU) can run the backend so phones,
+tablets, and laptops just open the web app in a browser with nothing installed locally.
+
+### 1. Python environment (Python 3.10–3.13 recommended)
+
+Use Python 3.10–3.13 (3.12 tested; avoid 3.14 until PyTorch wheels catch up).
+
+- **Modern NVIDIA GPU (RTX 20/30/40/50 series):**
+  ```bash
+  pip install -r requirements.txt -r requirements-companion.txt
+  ```
+- **Older Pascal NVIDIA GPU (GTX 10-series / `sm_61`, e.g. GTX 1080):**
+  PyTorch CUDA 12.8+/13.x wheels dropped Pascal (`sm_61`) support and will fail with
+  `CUDA error: no kernel image is available`. Install PyTorch from the **CUDA 12.1 (`cu121`)**
+  index instead (the model only uses ~1.26 GB of the 1080's 8 GB VRAM and runs in fp32):
+  ```bash
+  pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+  pip install transformers==4.57.6 safetensors huggingface-hub numpy scipy soundfile
+  pip install -r requirements.txt
+  ```
+- **CPU-only machine (no NVIDIA GPU):**
+  ```bash
+  pip install torch --index-url https://download.pytorch.org/whl/cpu
+  pip install -r requirements.txt -r requirements-companion.txt
+  ```
+  `speech_engine.py` automatically selects CUDA when available and falls back to CPU (override
+  with `VB_SPEECH_DEVICE=cpu` or `VB_SPEECH_DEVICE=cuda`).
+
+The first time **🎤 Read with me** is clicked (or `POST /api/companion/preload` is called),
+`drivendata/pasketti-phonetic` downloads once into `~/.cache/huggingface/hub` (~1.26 GB) and
+runs offline afterward.
+
+### 2. Optional ElevenLabs spoken phonics hints
+
+Without an ElevenLabs key, spoken hints fall back to the browser's built-in voice. To use
+ElevenLabs (`eleven_v4_turbo` with native inline `/IPA/` phonics sounds), add to `.env`:
+
+```env
+ELEVENLABS_API_KEY=your_key_here
+VB_ELEVENLABS_VOICE_ID=XrExE9yKIg1WjnnlVkGX   # optional (defaults to Sarah)
+VB_ELEVENLABS_MODEL_ID=eleven_v4_turbo         # default; supports inline /IPA/
+```
+
+Only short hint text strings are sent to ElevenLabs (never child microphone audio). Generated
+MP3 clips are cached locally in `.hint_audio_cache/` (gitignored) so recurring phonics hints
+replay instantly.
+
+### 3. HTTPS for remote devices (tablets / laptops over Wi-Fi)
+
+Browsers allow microphone access (`getUserMedia`) on `http://localhost:5000`, but **block the
+microphone on plain `http://<lan-ip>:5000`** from other devices. To let tablets/laptops use
+the server's GPU over the network, expose port `5000` over HTTPS — for example with Tailscale:
+
+```bash
+tailscale serve --bg 5000
+```
+
+Then open `https://<host>.<your-tailnet>.ts.net` on any device. (Caddy or `mkcert` on LAN also
+works.)
+
+### 4. Refreshing / restarting the locally running server
+
+When pulling updates onto a running host, keep `stories/`, `.env`, and
+`.hint_audio_cache/` intact (all three are gitignored):
+
+```bash
+git pull
+# Install/update deps if requirements changed (preserve cu121 torch on GTX 1080!)
+python -m unittest discover -s tests
+# Restart the running app.py process (or systemd service) so Python changes reload;
+# static JS/CSS/HTML changes take effect on browser refresh.
+```
+
+Verify the companion backend is healthy after restart:
+```bash
+curl -s http://127.0.0.1:5000/api/companion/status
+curl -s http://127.0.0.1:5000/api/companion/tts/status
+```
 
 ## How it works
 

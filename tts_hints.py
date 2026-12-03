@@ -2,7 +2,7 @@
 
 Only short hint phrases (e.g. "These two letters together make the shhh sound,
 like in shoe!") are sent to ElevenLabs when ELEVENLABS_API_KEY is configured.
-Virginia's microphone audio is NEVER sent to ElevenLabs.
+The child's microphone audio is NEVER sent to ElevenLabs.
 
 Generated MP3 clips are cached locally in `.hint_audio_cache/` keyed by
 (voice_id, model_id, text) so recurring phonics hints play instantly without
