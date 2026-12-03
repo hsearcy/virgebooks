@@ -298,6 +298,7 @@ const companion = {
   inFlight: false,
   // Spoken hint TTS state (ElevenLabs cached on server, with browser fallback)
   voiceEnabled: true,
+  explainedBlendOnce: false,
   speakingHint: false,
   hintAudio: null,
   hintCooldownUntil: 0,
@@ -773,20 +774,18 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
       companion.uncertainCount = 0;
       companion.hintedChunkIndex = null;
       playGentleChime(m.status === "ready_to_blend" ? "ready" : "chunk");
-      if (m.status === "ready_to_blend" && m.spoken_hint && companion.voiceEnabled) {
+      if (
+        m.status === "ready_to_blend" &&
+        !companion.explainedBlendOnce &&
+        m.spoken_hint &&
+        companion.voiceEnabled
+      ) {
+        companion.explainedBlendOnce = true;
         companion.lastAutoSpokenAt = Date.now();
         speakHint(m.spoken_hint);
       }
     } else {
       companion.uncertainCount += 1;
-      if (
-        m.spoken_hint &&
-        companion.voiceEnabled &&
-        Date.now() - companion.lastAutoSpokenAt > 5000
-      ) {
-        companion.lastAutoSpokenAt = Date.now();
-        speakHint(m.spoken_hint);
-      }
     }
     setCompanionMessage(m.message, m.status === "ready_to_blend" && newlyLit);
     renderCompanionSentence();
