@@ -295,7 +295,9 @@ const companion = {
   completedWords: new Set(),
   uncertainCount: 0,
   hintedChunkIndex: null,
+  autoHintedChunks: new Set(),
   inFlight: false,
+  pendingSegments: [],
   // Spoken hint TTS state (ElevenLabs cached on server, with browser fallback)
   voiceEnabled: true,
   explainedBlendOnce: false,
@@ -436,6 +438,10 @@ function selectCompanionWord(wIdx) {
   companion.activeWordIndex = wIdx;
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
+  companion.pendingSegments = [];
+  for (const key of Array.from(companion.autoHintedChunks)) {
+    if (key.startsWith(`${wIdx}:`)) companion.autoHintedChunks.delete(key);
+  }
   companion.completedWords.delete(wIdx);
   companion.litByWord[wIdx] = new Set();
   const wp = companion.words[wIdx];
@@ -504,6 +510,7 @@ function finishWord(wIdx, message) {
   companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
+  companion.pendingSegments = [];
   renderCompanionSentence();
 
   const gen = companion.pageGen;
@@ -540,7 +547,7 @@ function finishWord(wIdx, message) {
       setCompanionMessage(`Next word: "${nextWp.word}"`);
       renderCompanionSentence();
     }
-  }, 550);
+  }, 420);
 }
 
 function parentCompleteActiveWord() {
@@ -603,6 +610,7 @@ async function speakHint(text, { force = false } = {}) {
   stopHintSpeech();
   // Guard mic while hint voice is playing so it never triggers word/chunk matches.
   companion.speakingHint = true;
+  companion.pendingSegments = [];
   companion.preRoll = [];
   companion.speechChunks = [];
   companion.speaking = false;
@@ -701,6 +709,8 @@ async function loadCompanionPage(sentence) {
   companion.completedWords = new Set();
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
+  companion.autoHintedChunks = new Set();
+  companion.pendingSegments = [];
   companion.speechChunks = [];
   companion.speaking = false;
   companion.silenceMs = 0;
@@ -752,7 +762,7 @@ function updateLabPanel(rec, match) {
   }
 }
 
-function applyMatchResponse(data, expectedGen, expectedWordIdx) {
+function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = false } = {}) {
   if (!companion.active || companion.pageGen !== expectedGen) return;
   if (companion.activeWordIndex !== expectedWordIdx) return;
   if (!data || !data.match) return;
@@ -784,7 +794,7 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
         companion.lastAutoSpokenAt = Date.now();
         speakHint(m.spoken_hint);
       }
-    } else {
+    } else if (!isInterim) {
       companion.uncertainCount += 1;
     }
     setCompanionMessage(m.message, m.status === "ready_to_blend" && newlyLit);
@@ -792,22 +802,31 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
     return;
   }
 
+  // Interim snapshots while still speaking should only advance progress, never
+  // count as missed attempts or trigger hints.
+  if (isInterim) return;
+
   if (m.status === "repeated_chunk") {
     setCompanionMessage(m.message);
     return;
   }
 
   // Uncertain / listening: stay calm & encouraging, never mark wrong.
+  // Speak an automatic phonics hint at most ONCE per chunk on this word
+  // (after 2 finalized uncertain attempts); tapping 💡 Hint still speaks anytime.
   companion.uncertainCount += 1;
   if (m.hint && m.next_chunk_index !== null && m.next_chunk_index !== undefined) {
     companion.hintedChunkIndex = m.next_chunk_index;
     setCompanionMessage(m.hint);
     renderCompanionSentence();
+    const chunkKey = `${expectedWordIdx}:${m.next_chunk_index}`;
     if (
       m.spoken_hint &&
       companion.voiceEnabled &&
-      Date.now() - companion.lastAutoSpokenAt > 5000
+      companion.uncertainCount >= 2 &&
+      !companion.autoHintedChunks.has(chunkKey)
     ) {
+      companion.autoHintedChunks.add(chunkKey);
       companion.lastAutoSpokenAt = Date.now();
       speakHint(m.spoken_hint);
     }
@@ -816,21 +835,19 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx) {
   }
 }
 
-async function sendAudioSegment(wavBlob) {
-  if (!companion.active || !companion.words.length || companion.inFlight) return;
-  const wIdx = companion.activeWordIndex;
+async function runRecognizeClip(wavBlob, gen, wIdx, isInterim) {
+  if (!companion.active || companion.pageGen !== gen) return;
+  if (companion.activeWordIndex !== wIdx) return;
   const wp = companion.words[wIdx];
   if (!wp || companion.completedWords.has(wIdx)) return;
 
-  const gen = companion.pageGen;
   const lit = Array.from(companion.litByWord[wIdx] || []);
   const form = new FormData();
   form.append("audio", wavBlob, "clip.wav");
   form.append("word", wp.word);
   form.append("lit_chunks", JSON.stringify(lit));
-  form.append("uncertain_count", String(companion.uncertainCount));
+  form.append("uncertain_count", String(isInterim ? 0 : companion.uncertainCount));
 
-  companion.inFlight = true;
   try {
     const res = await fetch("/api/companion/recognize", {
       method: "POST",
@@ -838,12 +855,55 @@ async function sendAudioSegment(wavBlob) {
     });
     if (!res.ok) return;
     const data = await res.json();
-    applyMatchResponse(data, gen, wIdx);
+    applyMatchResponse(data, gen, wIdx, { isInterim });
   } catch (e) {
     // Keep going quietly on transient errors.
-  } finally {
-    companion.inFlight = false;
   }
+}
+
+async function drainAudioQueue() {
+  if (companion.inFlight) return;
+  while (companion.pendingSegments.length > 0 && companion.active) {
+    const next = companion.pendingSegments.shift();
+    if (!next || next.gen !== companion.pageGen || next.wIdx !== companion.activeWordIndex) {
+      continue;
+    }
+    companion.inFlight = true;
+    try {
+      await runRecognizeClip(next.wavBlob, next.gen, next.wIdx, next.isInterim);
+    } finally {
+      companion.inFlight = false;
+    }
+  }
+}
+
+function sendAudioSegment(wavBlob, { isInterim = false } = {}) {
+  if (!companion.active || !companion.words.length) return;
+  const wIdx = companion.activeWordIndex;
+  const wp = companion.words[wIdx];
+  if (!wp || companion.completedWords.has(wIdx)) return;
+
+  // Skip interim snapshots when busy so we never build up stale backlog.
+  if (isInterim && (companion.inFlight || companion.pendingSegments.length > 0)) {
+    return;
+  }
+
+  // Queue finalized clips (up to 3) so quick sounding-out like "c ... a ... t"
+  // never drops a sound while the previous clip is still in flight.
+  if (!isInterim) {
+    // Drop any queued interim ahead of a finalized utterance.
+    companion.pendingSegments = companion.pendingSegments.filter((s) => !s.isInterim);
+    if (companion.pendingSegments.length >= 3) {
+      companion.pendingSegments.shift();
+    }
+  }
+  companion.pendingSegments.push({
+    wavBlob,
+    gen: companion.pageGen,
+    wIdx,
+    isInterim,
+  });
+  drainAudioQueue();
 }
 
 async function sendSimulatedIpa(ipaText) {
@@ -946,7 +1006,7 @@ async function startMicCapture() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     const ctx = new Ctx();
     const source = ctx.createMediaStreamSource(stream);
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    const processor = ctx.createScriptProcessor(2048, 1, 1);
 
     companion.stream = stream;
     companion.audioCtx = ctx;
@@ -959,12 +1019,14 @@ async function startMicCapture() {
     companion.speechMs = 0;
     companion.lastInterimMs = 0;
 
-    const frameMs = (4096 / ctx.sampleRate) * 1000;
+    const frameMs = (2048 / ctx.sampleRate) * 1000;
     const START_RMS = 0.015;
     const CONT_RMS = 0.011;
-    const END_SILENCE_MS = 380;
-    const MAX_SPEECH_MS = 3000;
-    const INTERIM_MS = 1400;
+    // Short 220ms pause threshold + 420ms interim checks so quick sounding-out
+    // ("c" ... "a" ... "t" with subsecond pauses) lights up responsively.
+    const END_SILENCE_MS = 220;
+    const MAX_SPEECH_MS = 2600;
+    const INTERIM_MS = 420;
 
     processor.onaudioprocess = (ev) => {
       if (
@@ -989,8 +1051,8 @@ async function startMicCapture() {
 
       if (!companion.speaking) {
         companion.preRoll.push(copy);
-        // Keep ~250ms of pre-roll so initial consonants (/k/, /p/, /t/) are never clipped.
-        while (companion.preRoll.length > 3) companion.preRoll.shift();
+        // Keep ~170ms of pre-roll so initial consonants (/k/, /p/, /t/) are never clipped.
+        while (companion.preRoll.length > 4) companion.preRoll.shift();
         if (rms > START_RMS) {
           companion.speaking = true;
           companion.speechChunks = companion.preRoll.slice();
@@ -1022,11 +1084,11 @@ async function startMicCapture() {
           companion.silenceMs = 0;
           companion.speechMs = 0;
           companion.lastInterimMs = 0;
-          sendAudioSegment(blob);
+          sendAudioSegment(blob, { isInterim: false });
         } else if (shouldInterim) {
           companion.lastInterimMs = companion.speechMs;
           const blob = encodeWav16k(companion.speechChunks, ctx.sampleRate);
-          sendAudioSegment(blob);
+          sendAudioSegment(blob, { isInterim: true });
         }
       }
     };
@@ -1067,6 +1129,7 @@ function stopMicCapture() {
   }
   companion.preRoll = [];
   companion.speechChunks = [];
+  companion.pendingSegments = [];
   companion.speaking = false;
 }
 
