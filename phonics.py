@@ -237,7 +237,7 @@ def _hint_for(ipa_options: Sequence[Sequence[str]], grapheme: str) -> Tuple[str,
 # Format: word -> (is_sight_word, [(grapheme, ipa_options, is_silent, partner_idx), ...])
 CURATED_WORDS: Dict[str, Tuple[bool, List[Tuple[str, List[List[str]], bool, Optional[int]]]]] = {
     "a": (True, [("a", [["ə"], ["eɪ"], ["æ"]], False, None)]),
-    "the": (True, [("th", [["ð"], ["θ"]], False, None), ("e", [["ə"], ["i"], ["ʌ"]], False, None)]),
+    "the": (True, [("th", [["ð"], ["θ"]], False, None), ("e", [["ə"], ["i"], ["ʌ"], ["ɪ"], ["ɑ"]], False, None)]),
     "is": (True, [("i", [["ɪ"]], False, None), ("s", [["z"], ["s"]], False, None)]),
     "has": (False, [("h", [["h"]], False, None), ("a", [["æ"]], False, None), ("s", [["z"], ["s"]], False, None)]),
     "his": (True, [("h", [["h"]], False, None), ("i", [["ɪ"]], False, None), ("s", [["z"], ["s"]], False, None)]),

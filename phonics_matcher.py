@@ -354,11 +354,14 @@ def _align_sequence(
         i, j = pi, pj
 
     mean_score = sum(per_target) / m
-    # Apply small penalty for excessive extra non-filler phones outside the matched span
+    # Apply penalty for extra non-filler phones outside the matched span
+    # (stronger on short 1-2 phone words so a 3-phone CVC word like "dɑg"
+    # cannot falsely match a 2-phone word like "the").
     outside_phones = list(observed[:start_j]) + list(observed[end_j:])
     non_filler_outside = sum(1 for p in outside_phones if p not in FILLER_PHONES)
     if non_filler_outside > 0:
-        mean_score -= 0.08 * non_filler_outside
+        per_phone_pen = 0.20 if m <= 2 else 0.08
+        mean_score -= per_phone_pen * non_filler_outside
     return (max(0.0, mean_score), per_target, start_j, end_j)
 
 
@@ -469,6 +472,7 @@ def _score_chunk_span(
     chunks: Sequence[phonics.PhonicsChunk],
     observed: Sequence[str],
     norm_probs: Dict[str, float],
+    is_whole_word: bool = False,
 ) -> float:
     """Score whether `observed` matches a contiguous span of 2+ sound chunks."""
     if len(chunks) == 1:
@@ -481,9 +485,9 @@ def _score_chunk_span(
         for s in seqs:
             for opt in ch.ipa_options:
                 next_seqs.append(s + [normalize_phone(p) for p in opt])
-                if len(next_seqs) >= 8:
+                if len(next_seqs) >= 12:
                     break
-            if len(next_seqs) >= 8:
+            if len(next_seqs) >= 12:
                 break
         seqs = next_seqs
 
@@ -499,12 +503,22 @@ def _score_chunk_span(
         if not per_sc:
             continue
         min_sc = min(per_sc)
-        # For a 2-chunk partial span (e.g. C+V), require each chunk to match cleanly
-        # (>= 0.76) so consonant schwa release ("ruh" -> ɹə, "kuh" -> kɑ) lights only
-        # the consonant chunk instead of jumping ahead onto the following vowel.
-        min_required = 0.76 if len(chunks) == 2 else 0.55
+        # For a partial 2-chunk prefix (e.g. C+V of a longer word like "cat" or
+        # "frog"), require each chunk >= 0.76 so consonant schwa release ("ruh" -> ɹə,
+        # "kuh" -> kɑ) lights only the consonant chunk instead of jumping ahead.
+        # For a complete 2-chunk whole word (e.g. "the", "to", "is", "in", "on"),
+        # allow natural child articulation variations (e.g. "də"/"dʌ"/"və" for "the").
+        if len(chunks) == 2 and not is_whole_word:
+            min_required = 0.76
+            mean_required = 0.76
+        elif len(chunks) == 2 and is_whole_word:
+            min_required = 0.62
+            mean_required = 0.74
+        else:
+            min_required = 0.55
+            mean_required = 0.76
         # Allow a soft final stop to pass via acoustic support if earlier sounds are strong
-        if min_sc >= min_required and mean_sc >= 0.76:
+        if min_sc >= min_required and mean_sc >= mean_required:
             best = max(best, mean_sc)
         elif (
             len(seq) >= 3
@@ -659,11 +673,13 @@ def match_word_attempt(
             if sc >= 0.78:
                 whole_score = max(whole_score, sc)
         else:
-            sc = _score_chunk_span(all_sound_chunks, cand, norm_probs)
-            if sc >= 0.76:
+            sc = _score_chunk_span(all_sound_chunks, cand, norm_probs, is_whole_word=True)
+            whole_thresh = 0.74 if len(all_sound_chunks) == 2 else 0.76
+            if sc >= whole_thresh:
                 whole_score = max(whole_score, sc)
 
-    if whole_score >= 0.76:
+    whole_pass = 0.74 if len(all_sound_chunks) == 2 else 0.76
+    if whole_score >= whole_pass:
         new_lit_set = set(sound_indices)
         expanded = _with_silent_partners(word_plan, new_lit_set)
         newly = sorted(set(expanded) - set(_with_silent_partners(word_plan, lit_set)))

@@ -199,6 +199,15 @@ class PhonicsMatcherTests(unittest.TestCase):
         r_bath = phonics_matcher.match_word_attempt(phonics.plan_word("bath"), "bæf")
         self.assertTrue(r_bath.word_complete)
 
+    def test_the_accepts_natural_child_pronunciations_and_rejects_other_words(self):
+        plan = phonics.plan_word("the")
+        for ipa in ["ðə", "ðʌ", "ðɑ", "ði", "ðɪ", "θə", "də", "dʌ", "di", "və"]:
+            res = phonics_matcher.match_word_attempt(plan, ipa)
+            self.assertTrue(res.word_complete, f"Expected 'the' to match {ipa!r}")
+        for wrong_ipa in ["kæt", "ɪn", "dɑg", "bɪg", "pɪg"]:
+            res = phonics_matcher.match_word_attempt(plan, wrong_ipa)
+            self.assertFalse(res.word_complete, f"Expected 'the' NOT to match {wrong_ipa!r}")
+
     def test_wrong_word_or_sound_never_marks_wrong_and_does_not_falsely_light(self):
         plan = phonics.plan_word("cat")
         r_bat = phonics_matcher.match_word_attempt(plan, "bæt", uncertain_count=0)
