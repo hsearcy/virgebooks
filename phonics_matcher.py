@@ -230,15 +230,37 @@ for _a, _b, _score in _SIM_PAIRS:
     _SIM_MAP[(_b, _a)] = _score
 
 
-def phone_similarity(a: str, b: str) -> float:
-    """Return phonetic similarity in [0.0, 1.0] between two normalized phones."""
+def phone_similarity(
+    a: str, b: str, profile: Optional[dict] = None
+) -> float:
+    """Return phonetic similarity in [0.0, 1.0] between target `a` and observed `b`.
+
+    When a local voice calibration `profile` is provided, personalized plausible
+    boosts (`phone_boosts[a][b]`) can raise similarity for that reader's voice.
+    """
     na = normalize_phone(a)
     nb = normalize_phone(b)
     if not na or not nb:
         return 0.0
     if na == nb:
         return 1.0
-    return _SIM_MAP.get((na, nb), 0.0)
+    base = _SIM_MAP.get((na, nb), 0.0)
+    if profile:
+        boosts = profile.get("phone_boosts") or {}
+        boost = float((boosts.get(na) or {}).get(nb, 0.0))
+        if boost > base:
+            return min(0.95, boost)
+    return base
+
+
+def _acoustic_threshold(target_phone: str, profile: Optional[dict] = None) -> float:
+    if not profile:
+        return 0.25
+    thresholds = profile.get("acoustic_thresholds") or {}
+    val = thresholds.get(normalize_phone(target_phone))
+    if val is None:
+        return 0.25
+    return max(0.12, min(0.25, float(val)))
 
 
 def _normalize_frame_probs(frame_probs: Optional[Dict[str, float]]) -> Dict[str, float]:
@@ -252,7 +274,11 @@ def _normalize_frame_probs(frame_probs: Optional[Dict[str, float]]) -> Dict[str,
     return out
 
 
-def _acoustic_support(target_phone: str, norm_probs: Dict[str, float]) -> float:
+def _acoustic_support(
+    target_phone: str,
+    norm_probs: Dict[str, float],
+    profile: Optional[dict] = None,
+) -> float:
     """Peak acoustic CTC probability supporting `target_phone` (or very close twins)."""
     if not norm_probs:
         return 0.0
@@ -262,7 +288,7 @@ def _acoustic_support(target_phone: str, norm_probs: Dict[str, float]) -> float:
     for p, prob in norm_probs.items():
         if p == nt:
             continue
-        sim = phone_similarity(nt, p)
+        sim = phone_similarity(nt, p, profile=profile)
         if sim >= 0.72:
             best = max(best, prob * sim * 0.85)
     return best
@@ -276,6 +302,7 @@ def _align_sequence(
     target: Sequence[str],
     observed: Sequence[str],
     norm_probs: Dict[str, float],
+    profile: Optional[dict] = None,
 ) -> Tuple[float, List[float], int, int]:
     """Semi-global alignment of `target` inside `observed`.
 
@@ -308,7 +335,7 @@ def _align_sequence(
         # if acoustically supported).
         del_pen = -0.65
         if i == m and m >= 3 and t_phone in UNVOICED_STOPS:
-            sup = _acoustic_support(t_phone, norm_probs)
+            sup = _acoustic_support(t_phone, norm_probs, profile=profile)
             if sup >= 0.14:
                 del_pen = -0.15
         for j in range(n + 1):
@@ -331,7 +358,7 @@ def _align_sequence(
                 # Note: Do NOT apply un-timestamped global frame_probs here, because
                 # a phone occurring later in a different word (e.g. 'ʃ' at the end of
                 # "fish") would falsely credit an onset 'ʃ' (e.g. "ship").
-                sim = phone_similarity(t_phone, o_phone)
+                sim = phone_similarity(t_phone, o_phone, profile=profile)
                 sub_val = sim if sim >= 0.50 else -0.55
                 cand_sub = dp[i - 1][j - 1] + sub_val
                 if cand_sub > dp[i][j]:
@@ -378,6 +405,7 @@ def _score_single_chunk(
     chunk: phonics.PhonicsChunk,
     observed: Sequence[str],
     norm_probs: Dict[str, float],
+    profile: Optional[dict] = None,
 ) -> float:
     """Score how well a short utterance matches a single phonics sound chunk.
 
@@ -399,9 +427,10 @@ def _score_single_chunk(
         for opt in chunk.ipa_options:
             norm_opt = [normalize_phone(p) for p in opt]
             if len(norm_opt) == 1 and norm_opt[0] not in VOWELS:
-                sup = _acoustic_support(norm_opt[0], norm_probs)
-                if sup >= 0.25:
-                    best_blank = max(best_blank, min(0.80, 0.55 + sup * 0.6))
+                sup = _acoustic_support(norm_opt[0], norm_probs, profile=profile)
+                thresh = _acoustic_threshold(norm_opt[0], profile)
+                if sup >= thresh:
+                    best_blank = max(best_blank, min(0.80, 0.62 + sup * 0.5))
         return best_blank
 
     best = 0.0
@@ -416,12 +445,12 @@ def _score_single_chunk(
             non_target_non_filler = 0
             best_pos_sim = 0.0
             for idx, op in enumerate(collapsed):
-                sim = phone_similarity(target_p, op)
+                sim = phone_similarity(target_p, op, profile=profile)
                 if sim > best_pos_sim:
                     best_pos_sim = sim
             # Count how many phones in the utterance are unrelated to target_p & not fillers.
             for op in collapsed:
-                if phone_similarity(target_p, op) >= 0.62:
+                if phone_similarity(target_p, op, profile=profile) >= 0.62:
                     continue
                 # If target is a consonant, trailing/leading schwa or h is normal ("kuh", "puh")
                 if target_p not in VOWELS and op in FILLER_PHONES:
@@ -436,17 +465,17 @@ def _score_single_chunk(
             elif (
                 target_p not in VOWELS
                 and len(collapsed) == 2
-                and phone_similarity(target_p, collapsed[0]) >= 0.68
+                and phone_similarity(target_p, collapsed[0], profile=profile) >= 0.68
                 and collapsed[1] in VOWELS
             ):
                 # Isolated phonics consonant + vowel release (e.g. "puh"->pɑ, "guh"->go,
                 # "nuh"->no, "muh"->mɑ, "chuh"->ʧɑ). Empirically observed with
                 # pasketti-phonetic's word-prior biasing isolated C+schwa into CV.
-                best = max(best, phone_similarity(target_p, collapsed[0]))
+                best = max(best, phone_similarity(target_p, collapsed[0], profile=profile))
             elif (
                 target_p not in VOWELS
                 and len(collapsed) == 3
-                and phone_similarity(target_p, collapsed[0]) >= 0.68
+                and phone_similarity(target_p, collapsed[0], profile=profile) >= 0.68
                 and collapsed[1] in VOWELS
                 and collapsed[2] not in VOWELS
                 and norm_probs
@@ -457,21 +486,21 @@ def _score_single_chunk(
                 # "tuh"->tɑɫ with ɫ=0.23, "suh"->sɑt with t=0.51). A genuinely spoken
                 # wrong CVC word (e.g. "cup") has a strong coda prob (>0.75) and is
                 # rejected here.
-                best = max(best, phone_similarity(target_p, collapsed[0]) * 0.92)
+                best = max(best, phone_similarity(target_p, collapsed[0], profile=profile) * 0.92)
             elif (
                 len(collapsed) == 1
                 and target_p not in VOWELS
-                and _acoustic_support(target_p, norm_probs) >= 0.25
+                and _acoustic_support(target_p, norm_probs, profile=profile) >= _acoustic_threshold(target_p, profile)
             ):
                 # Soft isolated consonant whose argmax flipped (e.g. quiet /p/ heard as /b/ or /ʔ/)
-                sup = _acoustic_support(target_p, norm_probs)
+                sup = _acoustic_support(target_p, norm_probs, profile=profile)
                 if best_pos_sim >= 0.50 or collapsed[0] in STOPS or collapsed[0] in FILLER_PHONES:
-                    best = max(best, min(0.82, 0.55 + sup * 0.6))
+                    best = max(best, min(0.82, 0.62 + sup * 0.5))
         else:
             # Multi-phone single chunk like 'x' (/k s/), 'qu' (/k w/), 'ar' (/ɑ ɹ/)
             if len(collapsed) > len(norm_opt) + 2:
                 continue
-            mean_sc, per_sc, _, _ = _align_sequence(norm_opt, collapsed, norm_probs)
+            mean_sc, per_sc, _, _ = _align_sequence(norm_opt, collapsed, norm_probs, profile=profile)
             if per_sc and min(per_sc) >= 0.55 and mean_sc >= 0.72:
                 best = max(best, mean_sc)
     return best
@@ -482,10 +511,11 @@ def _score_chunk_span(
     observed: Sequence[str],
     norm_probs: Dict[str, float],
     is_whole_word: bool = False,
+    profile: Optional[dict] = None,
 ) -> float:
     """Score whether `observed` matches a contiguous span of 2+ sound chunks."""
     if len(chunks) == 1:
-        return _score_single_chunk(chunks[0], observed, norm_probs)
+        return _score_single_chunk(chunks[0], observed, norm_probs, profile=profile)
 
     # Expand expected phoneme combinations for this span (capped for speed).
     seqs: List[List[str]] = [[]]
@@ -508,7 +538,7 @@ def _score_chunk_span(
         # Don't match tiny spans inside huge unrelated chatter
         if len(collapsed) > max(len(seq) * 2 + 2, len(seq) + 4):
             continue
-        mean_sc, per_sc, _, _ = _align_sequence(seq, collapsed, norm_probs)
+        mean_sc, per_sc, _, _ = _align_sequence(seq, collapsed, norm_probs, profile=profile)
         if not per_sc:
             continue
         min_sc = min(per_sc)
@@ -533,7 +563,7 @@ def _score_chunk_span(
             len(seq) >= 3
             and min(per_sc[:-1]) >= 0.72
             and seq[-1] in UNVOICED_STOPS
-            and _acoustic_support(seq[-1], norm_probs) >= 0.14
+            and _acoustic_support(seq[-1], norm_probs, profile=profile) >= 0.14
             and mean_sc >= 0.70
         ):
             best = max(best, mean_sc)
@@ -607,6 +637,7 @@ def match_word_attempt(
     lit_chunk_indices: Sequence[int] = (),
     frame_probs: Optional[Dict[str, float]] = None,
     uncertain_count: int = 0,
+    profile: Optional[dict] = None,
 ) -> MatchResult:
     """Evaluate one spoken utterance against the active target word.
 
@@ -678,11 +709,13 @@ def match_word_attempt(
         if not cand:
             continue
         if len(all_sound_chunks) == 1:
-            sc = _score_single_chunk(all_sound_chunks[0], cand, norm_probs)
+            sc = _score_single_chunk(all_sound_chunks[0], cand, norm_probs, profile=profile)
             if sc >= 0.78:
                 whole_score = max(whole_score, sc)
         else:
-            sc = _score_chunk_span(all_sound_chunks, cand, norm_probs, is_whole_word=True)
+            sc = _score_chunk_span(
+                all_sound_chunks, cand, norm_probs, is_whole_word=True, profile=profile
+            )
             whole_thresh = 0.74 if len(all_sound_chunks) == 2 else 0.76
             if sc >= whole_thresh:
                 whole_score = max(whole_score, sc)
@@ -745,10 +778,13 @@ def match_word_attempt(
             span_chunks = [word_plan.chunks[i] for i in sound_indices[start_p:end_p]]
             threshold = 0.68 if len(span_chunks) == 1 else 0.76
             # Try both full flat phones and individual groups (if pauses inside clip)
-            sc = _score_chunk_span(span_chunks, flat_phones, norm_probs)
+            sc = _score_chunk_span(span_chunks, flat_phones, norm_probs, profile=profile)
             if len(word_groups) > 1 and len(span_chunks) == 1:
                 for grp in word_groups:
-                    sc = max(sc, _score_single_chunk(span_chunks[0], grp, norm_probs))
+                    sc = max(
+                        sc,
+                        _score_single_chunk(span_chunks[0], grp, norm_probs, profile=profile),
+                    )
             if sc >= threshold:
                 # Prefer advancing further; break ties by score.
                 if (end_p > best_advance_end) or (
@@ -820,7 +856,7 @@ def match_word_attempt(
     if next_pos > 0:
         for prev_p in range(next_pos - 1, -1, -1):
             prev_chunk = word_plan.chunks[sound_indices[prev_p]]
-            rep_sc = _score_single_chunk(prev_chunk, flat_phones, norm_probs)
+            rep_sc = _score_single_chunk(prev_chunk, flat_phones, norm_probs, profile=profile)
             if rep_sc >= 0.68:
                 return MatchResult(
                     status="repeated_chunk",

@@ -296,8 +296,13 @@ const companion = {
   uncertainCount: 0,
   hintedChunkIndex: null,
   autoHintedChunks: new Set(),
+  lastMissed: null,
   inFlight: false,
   pendingSegments: [],
+  // Voice calibration state (no audio saved; mic levels in localStorage, phoneme map on server)
+  calibrating: false,
+  calCapture: null,
+  micCal: null,
   // Spoken hint TTS state (ElevenLabs cached on server, with browser fallback)
   voiceEnabled: true,
   explainedBlendOnce: false,
@@ -439,9 +444,16 @@ function renderCompanionSentence() {
   });
 }
 
+function clearLastMissed() {
+  companion.lastMissed = null;
+  const btn = $("#companion-learn-btn");
+  if (btn) btn.classList.add("hidden");
+}
+
 function selectCompanionWord(wIdx) {
   if (wIdx < 0 || wIdx >= companion.words.length) return;
   stopHintSpeech();
+  clearLastMissed();
   companion.activeWordIndex = wIdx;
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
@@ -514,6 +526,7 @@ function finishWord(wIdx, message) {
   const wp = companion.words[wIdx];
   if (!wp) return;
   stopHintSpeech();
+  clearLastMissed();
   companion.completedWords.add(wIdx);
   companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
   companion.uncertainCount = 0;
@@ -722,6 +735,7 @@ function resetActiveWord() {
 async function loadCompanionPage(sentence) {
   companion.pageGen += 1;
   stopHintSpeech();
+  clearLastMissed();
   const gen = companion.pageGen;
   companion.words = [];
   companion.activeWordIndex = 0;
@@ -802,6 +816,7 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
     companion.litByWord[expectedWordIdx] = new Set(m.lit_chunk_indices || []);
     const newlyLit = (m.newly_lit_indices || []).length > 0;
     if (newlyLit) {
+      clearLastMissed();
       companion.uncertainCount = 0;
       companion.hintedChunkIndex = null;
       companion.lastProgressAt = Date.now();
@@ -818,6 +833,17 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
       }
     } else if (!isInterim) {
       companion.uncertainCount += 1;
+      const wp = companion.words[expectedWordIdx];
+      if (wp && data.recognition && (data.recognition.ipa || Object.keys(data.recognition.frame_probs || {}).length)) {
+        companion.lastMissed = {
+          wordIdx: expectedWordIdx,
+          word: wp.word,
+          nextChunkIdx: null,
+          ipa: data.recognition.ipa || "",
+          frameProbs: data.recognition.frame_probs || {},
+        };
+        $("#companion-learn-btn").classList.remove("hidden");
+      }
     }
     setCompanionMessage(m.message, m.status === "ready_to_blend" && newlyLit);
     renderCompanionSentence();
@@ -848,6 +874,24 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
   // only after genuine struggle (3+ real speech attempts and >=4.5s without
   // progress). Tapping 💡 Hint still speaks immediately anytime.
   companion.uncertainCount += 1;
+  const activeWp = companion.words[expectedWordIdx];
+  if (
+    activeWp &&
+    data.recognition &&
+    (data.recognition.ipa || Object.keys(data.recognition.frame_probs || {}).length)
+  ) {
+    companion.lastMissed = {
+      wordIdx: expectedWordIdx,
+      word: activeWp.word,
+      nextChunkIdx:
+        m.next_chunk_index !== null && m.next_chunk_index !== undefined
+          ? m.next_chunk_index
+          : null,
+      ipa: data.recognition.ipa || "",
+      frameProbs: data.recognition.frame_probs || {},
+    };
+    $("#companion-learn-btn").classList.remove("hidden");
+  }
   if (m.hint && m.next_chunk_index !== null && m.next_chunk_index !== undefined) {
     companion.hintedChunkIndex = m.next_chunk_index;
     setCompanionMessage(m.hint);
@@ -1055,7 +1099,7 @@ async function startMicCapture() {
     companion.speechChunks = [];
     companion.bargeFrames = 0;
     companion.bargeBuffer = [];
-    companion.noiseFloor = 0.008;
+    companion.noiseFloor = (companion.micCal && companion.micCal.noiseFloor) || 0.008;
     companion.speaking = false;
     companion.silenceMs = 0;
     companion.speechMs = 0;
@@ -1078,7 +1122,7 @@ async function startMicCapture() {
     const UNVOICED_ZCR_CONT_HZ = 1900;
 
     processor.onaudioprocess = (ev) => {
-      if (!companion.active || companion.micPaused || !companion.modelReady) {
+      if (!companion.active || !companion.modelReady) {
         $("#mic-dot").classList.remove("hearing");
         return;
       }
@@ -1100,6 +1144,19 @@ async function startMicCapture() {
       }
       const rms = Math.sqrt(sumSq / copy.length);
       const zcrHz = (crossings / (2 * copy.length)) * ctx.sampleRate;
+
+      // When the voice calibration modal is open, route mic frames solely to
+      // the active calibration capture (never to normal reading recognition).
+      if (companion.calibrating) {
+        $("#mic-dot").classList.remove("hearing");
+        handleCalibrationAudioFrame(copy, rms, zcrHz, frameMs, ctx.sampleRate);
+        return;
+      }
+
+      if (companion.micPaused) {
+        $("#mic-dot").classList.remove("hearing");
+        return;
+      }
 
       // While a spoken hint is playing: never send speaker bleed to recognition,
       // but allow the reader to barge in by speaking clearly (~85ms above
@@ -1139,12 +1196,14 @@ async function startMicCapture() {
         return;
       }
 
-      const startRms = Math.max(0.020, companion.noiseFloor * 2.6);
-      const contRms = Math.max(0.013, companion.noiseFloor * 1.8);
+      const calVoiced = (companion.micCal && companion.micCal.voicedStartRms) || 0.020;
+      const calUnvoiced = (companion.micCal && companion.micCal.unvoicedStartRms) || 0.0055;
+      const startRms = Math.max(calVoiced, companion.noiseFloor * 2.6);
+      const contRms = Math.max(calVoiced * 0.65, companion.noiseFloor * 1.8);
       const unvoicedStart =
-        rms >= Math.max(0.0055, companion.noiseFloor * 1.35) && zcrHz >= UNVOICED_ZCR_START_HZ;
+        rms >= Math.max(calUnvoiced, companion.noiseFloor * 1.35) && zcrHz >= UNVOICED_ZCR_START_HZ;
       const unvoicedCont =
-        rms >= Math.max(0.0045, companion.noiseFloor * 1.2) && zcrHz >= UNVOICED_ZCR_CONT_HZ;
+        rms >= Math.max(calUnvoiced * 0.8, companion.noiseFloor * 1.2) && zcrHz >= UNVOICED_ZCR_CONT_HZ;
       const isStart = rms >= startRms || unvoicedStart;
       const isCont = rms >= contRms || unvoicedCont;
 
@@ -1302,8 +1361,10 @@ async function startCompanion() {
     return;
   }
 
+  companion.micCal = loadMicCalibration();
   const micOk = await startMicCapture();
   if (!companion.active) return;
+  refreshTuneBadge();
   if (micOk) {
     $("#companion-toggle-label").textContent = "Listening";
     const wp = companion.words[companion.activeWordIndex];
@@ -1320,7 +1381,9 @@ async function startCompanion() {
 function stopCompanion() {
   companion.active = false;
   companion.pageGen += 1;
+  closeTuneModal();
   stopHintSpeech();
+  clearLastMissed();
   stopMicCapture();
   clearBookCelebration();
   $("#companion-toggle").classList.remove("active");
@@ -1332,6 +1395,381 @@ function stopCompanion() {
   if (currentStory) {
     $("#page-sentence").classList.remove("companion-active");
     renderSentence($("#page-sentence"), currentStory.pages[pageIndex].sentence);
+  }
+}
+
+// ---------- Voice Calibration Wizard & Passive Learning ----------
+
+const MIC_CAL_STORAGE_KEY = "virgebooks.micCalibration";
+
+const TUNE_CARDS = [
+  {
+    id: "room",
+    kind: "room",
+    emoji: "🤫",
+    sound: "Quiet room",
+    sub: "Stay quiet for 2 seconds so I can measure the room's background noise.",
+  },
+  {
+    id: "s",
+    kind: "phone",
+    target: "s",
+    isUnvoiced: true,
+    emoji: "🐍",
+    sound: "sss",
+    sub: 'Hiss like a snake: "sss"!',
+  },
+  {
+    id: "sh",
+    kind: "phone",
+    target: "ʃ",
+    isUnvoiced: true,
+    emoji: "🤫",
+    sound: "shhh",
+    sub: 'Make the quiet sound: "shhh"!',
+  },
+  {
+    id: "p",
+    kind: "phone",
+    target: "p",
+    isUnvoiced: true,
+    emoji: "🍿",
+    sound: "p",
+    sub: 'Pop like popcorn: "p"!',
+  },
+  {
+    id: "t",
+    kind: "phone",
+    target: "t",
+    isUnvoiced: true,
+    emoji: "⏰",
+    sound: "t",
+    sub: 'Tick like a clock: "t"!',
+  },
+  {
+    id: "a",
+    kind: "phone",
+    target: "æ",
+    isUnvoiced: false,
+    emoji: "🍎",
+    sound: "a",
+    sub: 'Say the sound at the start of "apple"!',
+  },
+  {
+    id: "i",
+    kind: "phone",
+    target: "ɪ",
+    isUnvoiced: false,
+    emoji: "🐧",
+    sound: "i",
+    sub: 'Say the sound at the start of "igloo"!',
+  },
+  {
+    id: "cat",
+    kind: "word",
+    target: "cat",
+    isUnvoiced: false,
+    emoji: "🐱",
+    sound: "cat",
+    sub: 'Read the whole word: "cat"!',
+  },
+  {
+    id: "the",
+    kind: "word",
+    target: "the",
+    isUnvoiced: false,
+    emoji: "📖",
+    sound: "the",
+    sub: 'Read the whole word: "the"!',
+  },
+];
+
+let tuneStep = -1; // -1 = intro, 0..TUNE_CARDS.length-1 = cards
+
+function loadMicCalibration() {
+  try {
+    const raw = window.localStorage.getItem(MIC_CAL_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveMicCalibration(cal) {
+  companion.micCal = cal;
+  if (cal && typeof cal.noiseFloor === "number") {
+    companion.noiseFloor = cal.noiseFloor;
+  }
+  try {
+    if (cal) window.localStorage.setItem(MIC_CAL_STORAGE_KEY, JSON.stringify(cal));
+    else window.localStorage.removeItem(MIC_CAL_STORAGE_KEY);
+  } catch (e) {}
+}
+
+async function refreshTuneBadge() {
+  const btn = $("#companion-tune-btn");
+  if (!btn) return;
+  let tuned = Boolean(companion.micCal);
+  try {
+    const res = await fetch("/api/companion/profile");
+    if (res.ok) {
+      const data = await res.json();
+      if ((data.profile?.samples_accepted || 0) > 0) tuned = true;
+    }
+  } catch (e) {}
+  btn.textContent = tuned ? "🎙️ Tuned ✓" : "🎙️ Tune";
+}
+
+function renderTuneModal() {
+  const stepLabel = $("#tune-step-label");
+  const emoji = $("#tune-emoji");
+  const soundEl = $("#tune-prompt-sound");
+  const subEl = $("#tune-prompt-sub");
+  const statusEl = $("#tune-status");
+  const actionBtn = $("#tune-action-btn");
+  const skipBtn = $("#tune-skip-btn");
+  const doneBtn = $("#tune-done-btn");
+
+  $("#tune-meter-bar").style.width = "0%";
+  actionBtn.disabled = false;
+
+  if (tuneStep < 0) {
+    stepLabel.textContent = "Voice check";
+    emoji.textContent = "🎙️";
+    soundEl.textContent = "Tune to your voice";
+    subEl.textContent =
+      "A quick 45-second sound game so listening fits this voice and microphone. No recordings are saved.";
+    statusEl.textContent = "";
+    actionBtn.textContent = "✨ Start";
+    skipBtn.classList.add("hidden");
+    doneBtn.classList.add("hidden");
+    return;
+  }
+
+  if (tuneStep >= TUNE_CARDS.length) {
+    stepLabel.textContent = "All set!";
+    emoji.textContent = "🎉";
+    soundEl.textContent = "Voice tuned!";
+    subEl.textContent = "Ready to read together. You can re-tune or reset anytime.";
+    statusEl.textContent = "";
+    actionBtn.textContent = "📖 Back to story";
+    skipBtn.classList.add("hidden");
+    doneBtn.classList.add("hidden");
+    return;
+  }
+
+  const card = TUNE_CARDS[tuneStep];
+  stepLabel.textContent = `Step ${tuneStep + 1} of ${TUNE_CARDS.length}`;
+  emoji.textContent = card.emoji;
+  soundEl.textContent = card.sound;
+  subEl.textContent = card.sub;
+  statusEl.textContent = "";
+  actionBtn.textContent =
+    card.kind === "room" ? "🤫 Listen to room (2s)" : "🎤 Tap & say it";
+  skipBtn.classList.remove("hidden");
+  doneBtn.classList.toggle("hidden", tuneStep < 2);
+}
+
+async function openTuneModal() {
+  if (!companion.active) return;
+  stopHintSpeech();
+  companion.calibrating = true;
+  companion.calCapture = null;
+  companion.pendingSegments = [];
+  if (!companion.listening) {
+    await startMicCapture();
+  }
+  tuneStep = -1;
+  renderTuneModal();
+  $("#tune-overlay").classList.remove("hidden");
+}
+
+function closeTuneModal() {
+  companion.calibrating = false;
+  companion.calCapture = null;
+  const ov = $("#tune-overlay");
+  if (ov) ov.classList.add("hidden");
+  refreshTuneBadge();
+}
+
+function startTuneCapture() {
+  if (tuneStep < 0) {
+    tuneStep = 0;
+    renderTuneModal();
+    return;
+  }
+  if (tuneStep >= TUNE_CARDS.length) {
+    closeTuneModal();
+    return;
+  }
+  if (!companion.listening) {
+    $("#tune-status").textContent = "Microphone is not available on this connection.";
+    return;
+  }
+
+  const card = TUNE_CARDS[tuneStep];
+  const actionBtn = $("#tune-action-btn");
+  actionBtn.disabled = true;
+  $("#tune-status").textContent =
+    card.kind === "room" ? "Listening quietly..." : "Listening — go ahead!";
+
+  companion.calCapture = {
+    card,
+    chunks: [],
+    rmsList: [],
+    peakRms: 0,
+    peakZcrHz: 0,
+    elapsedMs: 0,
+    maxMs: card.kind === "room" ? 1800 : 1700,
+    finishing: false,
+  };
+}
+
+function handleCalibrationAudioFrame(copy, rms, zcrHz, frameMs, sampleRate) {
+  const cap = companion.calCapture;
+  if (!cap || cap.finishing) return;
+
+  cap.chunks.push(copy);
+  cap.rmsList.push(rms);
+  if (rms > cap.peakRms) cap.peakRms = rms;
+  if (zcrHz > cap.peakZcrHz) cap.peakZcrHz = zcrHz;
+  cap.elapsedMs += frameMs;
+
+  if (cap.card.kind === "room") {
+    const pct = Math.min(100, Math.round((cap.elapsedMs / cap.maxMs) * 100));
+    $("#tune-meter-bar").style.width = pct + "%";
+  } else {
+    const pct = Math.min(100, Math.round(rms * 1400));
+    $("#tune-meter-bar").style.width = pct + "%";
+  }
+
+  if (cap.elapsedMs >= cap.maxMs) {
+    cap.finishing = true;
+    finishTuneCapture(cap, sampleRate);
+  }
+}
+
+async function finishTuneCapture(cap, sampleRate) {
+  const card = cap.card;
+  companion.calCapture = null;
+
+  const cal = Object.assign({}, loadMicCalibration() || {});
+
+  if (card.kind === "room") {
+    const sorted = cap.rmsList.slice().sort((a, b) => a - b);
+    const medianRms = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0.008;
+    cal.noiseFloor = Math.min(0.03, Math.max(0.0035, Number(medianRms.toFixed(5))));
+    saveMicCalibration(cal);
+    playGentleChime("chunk");
+    $("#tune-status").textContent = `Room level measured!`;
+    await wait(650);
+    if (!companion.calibrating) return;
+    tuneStep += 1;
+    renderTuneModal();
+    return;
+  }
+
+  $("#tune-status").textContent = "Checking sound...";
+  const wavBlob = encodeWav16k(cap.chunks, sampleRate);
+  const form = new FormData();
+  form.append("audio", wavBlob, "tune.wav");
+  form.append("target_kind", card.kind);
+  form.append("target_value", card.target);
+  form.append("item_id", card.id);
+
+  try {
+    const res = await fetch("/api/companion/profile/calibrate", {
+      method: "POST",
+      body: form,
+    });
+    const data = await res.json();
+    if (!companion.calibrating) return;
+    const result = data.calibration || {};
+    if (res.ok && result.accepted) {
+      // Update per-device voiced / unvoiced VAD sensitivity from this real sample.
+      const floor = cal.noiseFloor || companion.noiseFloor || 0.008;
+      if (card.isUnvoiced && cap.peakRms > 0.003) {
+        const suggested = Math.max(0.004, Math.min(0.015, cap.peakRms * 0.45));
+        cal.unvoicedStartRms = cal.unvoicedStartRms
+          ? Number(((cal.unvoicedStartRms + suggested) / 2).toFixed(5))
+          : Number(suggested.toFixed(5));
+      } else if (!card.isUnvoiced && cap.peakRms > floor * 1.6) {
+        const suggested = Math.max(0.014, Math.min(0.038, cap.peakRms * 0.35));
+        cal.voicedStartRms = cal.voicedStartRms
+          ? Number(((cal.voicedStartRms + suggested) / 2).toFixed(5))
+          : Number(suggested.toFixed(5));
+      }
+      saveMicCalibration(cal);
+      playGentleChime("chunk");
+      $("#tune-status").textContent = result.message || "Got it!";
+      await wait(850);
+      if (!companion.calibrating) return;
+      tuneStep += 1;
+      renderTuneModal();
+    } else {
+      $("#tune-status").textContent =
+        result.message || "Didn't quite catch that — tap to try again or Skip.";
+      $("#tune-action-btn").disabled = false;
+    }
+  } catch (e) {
+    if (!companion.calibrating) return;
+    $("#tune-status").textContent = "Couldn't check that sound — try again or Skip.";
+    $("#tune-action-btn").disabled = false;
+  }
+}
+
+async function handlePassiveLearn() {
+  const missed = companion.lastMissed;
+  if (!missed || !companion.active) return;
+  clearLastMissed();
+
+  try {
+    await fetch("/api/companion/profile/learn", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        word: missed.word,
+        chunk_index: missed.nextChunkIdx,
+        ipa: missed.ipa,
+        frame_probs: missed.frameProbs,
+      }),
+    });
+    refreshTuneBadge();
+  } catch (e) {}
+
+  // Advance the chunk (or complete the word if already ready to blend).
+  const wIdx = companion.activeWordIndex;
+  const wp = companion.words[wIdx];
+  if (!wp || wIdx !== missed.wordIdx) return;
+
+  if (missed.nextChunkIdx === null) {
+    finishWord(wIdx, `Remembered! Moving on from "${wp.word}".`);
+    return;
+  }
+
+  const litSet = new Set(companion.litByWord[wIdx] || []);
+  litSet.add(missed.nextChunkIdx);
+  for (const ch of wp.chunks || []) {
+    if (ch.is_silent && ch.partner_index === missed.nextChunkIdx) {
+      litSet.add(ch.index);
+    }
+  }
+  companion.litByWord[wIdx] = litSet;
+  companion.uncertainCount = 0;
+  companion.hintedChunkIndex = null;
+  companion.lastProgressAt = Date.now();
+
+  const allLit = (wp.sound_indices || []).every((idx) => litSet.has(idx));
+  if (allLit && (wp.sound_indices || []).length <= 1) {
+    finishWord(wIdx, `Remembered "${wp.word}"!`);
+  } else {
+    playGentleChime(allLit ? "ready" : "chunk");
+    setCompanionMessage(
+      allLit
+        ? `Remembered! Now put the sounds together and say "${wp.word}".`
+        : "Remembered that sound! Keep going..."
+    );
+    renderCompanionSentence();
   }
 }
 
@@ -1358,6 +1796,26 @@ $("#companion-voice-btn").addEventListener("click", () => {
 });
 $("#companion-complete-btn").addEventListener("click", parentCompleteActiveWord);
 $("#companion-reset-btn").addEventListener("click", resetActiveWord);
+$("#companion-tune-btn").addEventListener("click", openTuneModal);
+$("#companion-learn-btn").addEventListener("click", handlePassiveLearn);
+
+$("#tune-close-btn").addEventListener("click", closeTuneModal);
+$("#tune-action-btn").addEventListener("click", startTuneCapture);
+$("#tune-skip-btn").addEventListener("click", () => {
+  companion.calCapture = null;
+  tuneStep += 1;
+  renderTuneModal();
+});
+$("#tune-done-btn").addEventListener("click", closeTuneModal);
+$("#tune-reset-btn").addEventListener("click", async () => {
+  saveMicCalibration(null);
+  try {
+    await fetch("/api/companion/profile", { method: "DELETE" });
+  } catch (e) {}
+  refreshTuneBadge();
+  $("#tune-status").textContent = "Voice tuning reset to defaults.";
+});
+
 $("#book-read-again-btn").addEventListener("click", () => {
   if (!currentStory) return;
   pageIndex = 0;

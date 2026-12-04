@@ -378,6 +378,12 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
   background: #fff9f1;
   font-size: 0.98rem;
 }
+.companion-feedback-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .companion-msg {
   font-weight: bold;
   color: #5b4936;
@@ -388,6 +394,78 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 .companion-privacy {
   font-size: 0.8rem;
   color: #9c8a75;
+}
+
+/* ---------- Voice Calibration Modal ---------- */
+.tune-card {
+  max-width: 440px;
+  width: 92%;
+  padding: 22px 26px 24px;
+}
+.tune-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.tune-step-label {
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: #8a7a66;
+}
+.tune-emoji {
+  font-size: 3.4rem;
+  line-height: 1.1;
+  margin: 4px 0;
+}
+.tune-prompt-sound {
+  font-size: 2.2rem;
+  font-weight: bold;
+  color: var(--ink);
+  margin: 4px 0 6px;
+}
+.tune-prompt-sub {
+  font-size: 1rem !important;
+  color: #776552;
+  margin: 0 0 14px !important;
+  line-height: 1.35;
+}
+.tune-meter-wrap {
+  height: 10px;
+  background: #f5e5d5;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 0 0 10px;
+}
+.tune-meter-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent-2);
+  transition: width 0.08s linear;
+}
+.tune-status {
+  min-height: 1.4em;
+  font-size: 0.95rem !important;
+  font-weight: bold;
+  color: #217a56;
+  margin: 0 0 14px !important;
+}
+.tune-actions {
+  display: flex;
+  justify-content: center;
+}
+.tune-main-btn {
+  margin-left: 0;
+  width: 100%;
+  font-size: 1.1rem;
+  padding: 13px 22px;
+}
+.tune-footer-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .book-finish-bar {

@@ -14,3 +14,6 @@ env/
 
 # Cached ElevenLabs spoken phonics hint audio
 .hint_audio_cache/
+
+# Local per-reader voice calibration profile (JSON only, no audio)
+.voice_profile.json

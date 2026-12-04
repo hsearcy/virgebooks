@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover - surfaced clearly at runtime
 import phonics
 import phonics_matcher
 import tts_hints
+import voice_profile
 
 try:
     import speech_engine
@@ -912,12 +913,14 @@ def api_companion_recognize():
         rec_dict = rec.to_dict()
 
     word_plan = phonics.plan_word(word_token)
+    profile = voice_profile.load_profile()
     match = phonics_matcher.match_word_attempt(
         word_plan=word_plan,
         raw_ipa=raw_ipa,
         lit_chunk_indices=lit_chunks,
         frame_probs=frame_probs,
         uncertain_count=uncertain_count,
+        profile=profile,
     )
     return jsonify(
         {
@@ -927,6 +930,111 @@ def api_companion_recognize():
             "audio_retained": False,
         }
     )
+
+
+@app.route("/api/companion/profile", methods=["GET", "DELETE"])
+def api_companion_profile():
+    """Inspect or reset the local per-reader voice calibration profile (JSON only)."""
+    if request.method == "DELETE":
+        return jsonify({"profile": voice_profile.reset_profile(), "audio_retained": False})
+    return jsonify({"profile": voice_profile.load_profile(), "audio_retained": False})
+
+
+@app.route("/api/companion/profile/calibrate", methods=["POST"])
+def api_companion_profile_calibrate():
+    """Run one in-memory voice calibration prompt (zero audio retained)."""
+    if request.is_json:
+        body = request.get_json(silent=True) or {}
+        target_kind = (body.get("target_kind") or "phone").strip()
+        target_value = (body.get("target_value") or "").strip()
+        item_id = (body.get("item_id") or "").strip() or None
+        raw_ipa = body.get("ipa") or ""
+        frame_probs = body.get("frame_probs") or {}
+        rec_dict = {
+            "ipa": raw_ipa,
+            "frame_probs": frame_probs,
+            "inference_ms": 0.0,
+            "audio_duration_ms": 0.0,
+            "rms": 0.0,
+            "is_silent": not bool(raw_ipa.strip()),
+            "device": "dry-run",
+            "model_id": "dry-run",
+        }
+    else:
+        target_kind = (request.form.get("target_kind") or "phone").strip()
+        target_value = (request.form.get("target_value") or "").strip()
+        item_id = (request.form.get("item_id") or "").strip() or None
+        audio_file = request.files.get("audio")
+        if audio_file is None:
+            return jsonify({"error": "Missing audio payload."}), 400
+        if speech_engine is None:
+            return jsonify({"error": "Local speech dependencies are not installed."}), 503
+        audio_bytes = audio_file.read()
+        if not audio_bytes:
+            return jsonify({"error": "Empty audio payload."}), 400
+        try:
+            rec = speech_engine.get_engine().recognize_wav_bytes(audio_bytes)
+        except Exception as exc:
+            return jsonify({"error": f"Speech recognition failed: {exc}"}), 500
+        finally:
+            del audio_bytes
+        raw_ipa = rec.ipa
+        frame_probs = rec.frame_probs
+        rec_dict = rec.to_dict()
+
+    if not target_value:
+        return jsonify({"error": "Missing target_value."}), 400
+
+    result = voice_profile.record_calibration_sample(
+        target_kind=target_kind,
+        target_value=target_value,
+        raw_ipa=raw_ipa,
+        frame_probs=frame_probs,
+        item_id=item_id,
+    )
+    return jsonify(
+        {
+            "calibration": result,
+            "recognition": rec_dict,
+            "audio_retained": False,
+        }
+    )
+
+
+@app.route("/api/companion/profile/learn", methods=["POST"])
+def api_companion_profile_learn():
+    """Passive parent-confirmed learning from the last recognized IPA (no audio)."""
+    body = request.get_json(silent=True) or {}
+    word_token = (body.get("word") or "").strip()
+    chunk_index = body.get("chunk_index")
+    raw_ipa = body.get("ipa") or ""
+    frame_probs = body.get("frame_probs") or {}
+    if not word_token:
+        return jsonify({"error": "Missing word."}), 400
+
+    plan = phonics.plan_word(word_token)
+    if chunk_index is not None:
+        try:
+            c_idx = int(chunk_index)
+        except (TypeError, ValueError):
+            c_idx = -1
+        if 0 <= c_idx < len(plan.chunks) and plan.chunks[c_idx].ipa_options:
+            target_phone = plan.chunks[c_idx].ipa_options[0][0]
+            result = voice_profile.record_calibration_sample(
+                target_kind="phone",
+                target_value=target_phone,
+                raw_ipa=raw_ipa,
+                frame_probs=frame_probs,
+            )
+            return jsonify({"calibration": result, "audio_retained": False})
+
+    result = voice_profile.record_calibration_sample(
+        target_kind="word",
+        target_value=plan.word,
+        raw_ipa=raw_ipa,
+        frame_probs=frame_probs,
+    )
+    return jsonify({"calibration": result, "audio_retained": False})
 
 
 if __name__ == "__main__":

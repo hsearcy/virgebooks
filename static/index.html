@@ -91,6 +91,9 @@
               <button id="companion-reset-btn" class="companion-btn subtle" type="button" title="Reset current word">
                 ↺
               </button>
+              <button id="companion-tune-btn" class="companion-btn subtle" type="button" title="Quick 45-second voice check to tune to this reader's voice">
+                🎙️ Tune
+              </button>
               <button id="companion-lab-btn" class="companion-btn subtle" type="button" title="Inspect local model output">
                 Lab
               </button>
@@ -99,7 +102,12 @@
 
           <div id="companion-feedback" class="companion-feedback hidden">
             <span id="companion-msg" class="companion-msg"></span>
-            <span id="companion-privacy" class="companion-privacy">Local only · audio not saved</span>
+            <div class="companion-feedback-right">
+              <button id="companion-learn-btn" class="companion-btn subtle hidden" type="button" title="Parent helper: she said it right — remember this sound and continue">
+                ✨ She said it
+              </button>
+              <span id="companion-privacy" class="companion-privacy">Local only · audio not saved</span>
+            </div>
           </div>
 
           <div id="book-finish-bar" class="book-finish-bar hidden">
@@ -128,6 +136,33 @@
     </div>
     <div id="page-dots" class="dots"></div>
   </main>
+
+  <!-- Quick voice calibration modal (local JSON only, no audio saved) -->
+  <div id="tune-overlay" class="overlay hidden">
+    <div class="overlay-card tune-card">
+      <div class="tune-header">
+        <span id="tune-step-label" class="tune-step-label">Voice check</span>
+        <button id="tune-close-btn" class="companion-btn subtle" type="button" aria-label="Close voice check">✕</button>
+      </div>
+      <div id="tune-emoji" class="tune-emoji">🎙️</div>
+      <div id="tune-prompt-sound" class="tune-prompt-sound">Tune to your voice</div>
+      <p id="tune-prompt-sub" class="tune-prompt-sub">
+        A quick 45-second sound game so listening works better for this voice and microphone. No recordings are saved.
+      </p>
+      <div class="tune-meter-wrap">
+        <div id="tune-meter-bar" class="tune-meter-bar"></div>
+      </div>
+      <p id="tune-status" class="tune-status"></p>
+      <div class="tune-actions">
+        <button id="tune-action-btn" class="big-btn tune-main-btn" type="button">✨ Start</button>
+      </div>
+      <div class="tune-footer-row">
+        <button id="tune-skip-btn" class="companion-btn subtle hidden" type="button">Skip sound</button>
+        <button id="tune-done-btn" class="companion-btn success hidden" type="button">Done</button>
+        <button id="tune-reset-btn" class="companion-btn subtle" type="button">Reset tuning</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

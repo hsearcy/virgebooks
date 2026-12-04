@@ -22,6 +22,7 @@ import app  # noqa: E402
 import phonics  # noqa: E402
 import speech_engine  # noqa: E402
 import tts_hints  # noqa: E402
+import voice_profile  # noqa: E402
 
 
 def _make_wav_bytes(duration_s: float = 0.5, sr: int = 16000) -> bytes:
@@ -178,6 +179,73 @@ class CompanionApiTests(unittest.TestCase):
                 self.assertEqual(r2.data, fake_mp3)
                 self.assertEqual(r2.headers.get("X-TTS-Cache"), "hit")
                 self.assertEqual(mock_open.call_count, 1)
+
+    def test_voice_calibration_learns_plausible_sound_and_rejects_unrelated_noise(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            prof_path = os.path.join(tmpdir, ".voice_profile.json")
+            with mock.patch.object(voice_profile, "PROFILE_PATH", prof_path):
+                # Before calibration: 'θ' alone does NOT meet the single-chunk threshold for 's' in "sun"
+                r_before = self.client.post(
+                    "/api/companion/recognize",
+                    json={"word": "sun", "ipa": "θ", "lit_chunks": []},
+                ).get_json()
+                self.assertEqual(r_before["match"]["lit_chunk_indices"], [])
+
+                # Calibrate 's' with a frontal-lisp child pronunciation 'θ' -> accepted!
+                cal_ok = self.client.post(
+                    "/api/companion/profile/calibrate",
+                    json={"target_kind": "phone", "target_value": "s", "ipa": "θ", "item_id": "s"},
+                ).get_json()
+                self.assertTrue(cal_ok["calibration"]["accepted"])
+                self.assertFalse(cal_ok["audio_retained"])
+
+                # Now 'θ' lights 's' in "sun"!
+                r_after = self.client.post(
+                    "/api/companion/recognize",
+                    json={"word": "sun", "ipa": "θ", "lit_chunks": []},
+                ).get_json()
+                self.assertEqual(r_after["match"]["lit_chunk_indices"], [0])
+
+                # Unrelated noise/giggle ('m') during 's' calibration MUST be rejected
+                cal_bad = self.client.post(
+                    "/api/companion/profile/calibrate",
+                    json={"target_kind": "phone", "target_value": "s", "ipa": "m"},
+                ).get_json()
+                self.assertFalse(cal_bad["calibration"]["accepted"])
+
+                # Calibrate soft blank 'p' (frame_probs={'p': 0.16}) -> lowers 'p' rescue floor
+                cal_p = self.client.post(
+                    "/api/companion/profile/calibrate",
+                    json={"target_kind": "phone", "target_value": "p", "ipa": "", "frame_probs": {"p": 0.16}},
+                ).get_json()
+                self.assertTrue(cal_p["calibration"]["accepted"])
+
+                r_soft_p = self.client.post(
+                    "/api/companion/recognize",
+                    json={"word": "pig", "ipa": "", "frame_probs": {"p": 0.15}, "lit_chunks": []},
+                ).get_json()
+                self.assertEqual(r_soft_p["match"]["lit_chunk_indices"], [0])
+
+                # Reset clears profile cleanly
+                res_del = self.client.delete("/api/companion/profile").get_json()
+                self.assertEqual(res_del["profile"]["samples_accepted"], 0)
+                self.assertEqual(res_del["profile"]["phone_boosts"], {})
+
+    def test_passive_learn_endpoint_updates_profile_safely(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            prof_path = os.path.join(tmpdir, ".voice_profile.json")
+            with mock.patch.object(voice_profile, "PROFILE_PATH", prof_path):
+                res = self.client.post(
+                    "/api/companion/profile/learn",
+                    json={"word": "sun", "chunk_index": 0, "ipa": "θ", "frame_probs": {"θ": 0.9}},
+                ).get_json()
+                self.assertTrue(res["calibration"]["accepted"])
+                self.assertIn("s", res["calibration"]["profile"]["phone_boosts"])
+                self.assertFalse(res["audio_retained"])
 
 
 if __name__ == "__main__":
