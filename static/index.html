@@ -57,84 +57,88 @@
   <!-- Book reader view -->
   <main id="reader" class="view hidden">
     <button id="close-book" class="close-book" aria-label="Back to library">✕</button>
-    <div class="book">
-      <button id="prev" class="page-arrow left" aria-label="Previous page">‹</button>
-      <div class="page">
-        <div class="page-image-wrap">
-          <img id="page-image" alt="" />
+    <div class="reader-layout">
+      <div class="reader-book-col">
+        <div class="book">
+          <button id="prev" class="page-arrow left" aria-label="Previous page">‹</button>
+          <div class="page">
+            <div class="page-image-wrap">
+              <img id="page-image" alt="" />
+            </div>
+            <p id="page-sentence" class="sentence"></p>
+          </div>
+          <button id="next" class="page-arrow right" aria-label="Next page">›</button>
         </div>
-        <p id="page-sentence" class="sentence"></p>
-
-        <!-- Local Phonics Reading Companion bar -->
-        <div id="companion-bar" class="companion-bar">
-          <div class="companion-main-row">
-            <button id="companion-toggle" class="companion-btn primary" type="button">
-              <span class="mic-dot" id="mic-dot"></span>
-              <span id="companion-toggle-label">🎤 Read with me</span>
-            </button>
-            <div id="companion-controls" class="companion-controls hidden">
-              <button id="companion-listen-btn" class="companion-btn" type="button" title="Pause or resume microphone">
-                ⏸ Pause mic
-              </button>
-              <button id="companion-hint-btn" class="companion-btn" type="button" title="Speak a gentle phonics hint">
-                💡 Hint
-              </button>
-              <button id="companion-say-word-btn" class="companion-btn" type="button" title="Read the whole word out loud">
-                🗣️ Say word
-              </button>
-              <button id="companion-voice-btn" class="companion-btn subtle" type="button" title="Toggle spoken hints on/off">
-                🔊 Voice
-              </button>
-              <button id="companion-complete-btn" class="companion-btn success" type="button" title="Parent helper: mark word done and move on (Space)">
-                ✓ Next word
-              </button>
-              <button id="companion-reset-btn" class="companion-btn subtle" type="button" title="Reset current word">
-                ↺
-              </button>
-              <button id="companion-tune-btn" class="companion-btn subtle" type="button" title="Quick 45-second voice check to tune to this reader's voice">
-                🎙️ Tune
-              </button>
-              <button id="companion-lab-btn" class="companion-btn subtle" type="button" title="Inspect local model output">
-                Lab
-              </button>
-            </div>
-          </div>
-
-          <div id="companion-feedback" class="companion-feedback hidden">
-            <span id="companion-msg" class="companion-msg"></span>
-            <div class="companion-feedback-right">
-              <button id="companion-learn-btn" class="companion-btn subtle hidden" type="button" title="Parent helper: she said it right — remember this sound and continue">
-                ✨ She said it
-              </button>
-              <span id="companion-privacy" class="companion-privacy">Local only · audio not saved</span>
-            </div>
-          </div>
-
-          <div id="book-finish-bar" class="book-finish-bar hidden">
-            <button id="book-read-again-btn" class="companion-btn" type="button">↺ Read again</button>
-            <button id="book-shelf-btn" class="companion-btn primary" type="button">📚 Pick another book</button>
-          </div>
-
-          <div id="companion-lab" class="companion-lab hidden">
-            <div class="lab-grid">
-              <div><strong>Model:</strong> <span id="lab-model">—</span></div>
-              <div><strong>Device:</strong> <span id="lab-device">—</span></div>
-              <div><strong>Voice TTS:</strong> <span id="lab-tts">—</span></div>
-              <div><strong>Heard IPA:</strong> <code id="lab-ipa">—</code></div>
-              <div><strong>Latency:</strong> <span id="lab-latency">—</span></div>
-              <div><strong>Match:</strong> <span id="lab-match">—</span></div>
-              <div><strong>Top CTC probs:</strong> <code id="lab-probs">—</code></div>
-            </div>
-            <div class="lab-sim-row">
-              <input id="lab-ipa-input" type="text" placeholder="Simulate IPA (e.g. k, æ, t or ʃ ɪ p)" />
-              <button id="lab-ipa-send" class="companion-btn subtle" type="button">Send IPA</button>
-            </div>
-          </div>
-        </div>
+        <div id="page-dots" class="dots"></div>
       </div>
-      <button id="next" class="page-arrow right" aria-label="Next page">›</button>
+
+      <!-- Local Phonics Reading Companion panel (side panel on wide screens, below on narrow screens) -->
+      <aside id="companion-bar" class="companion-bar">
+        <div class="companion-main-row">
+          <button id="companion-toggle" class="companion-btn primary" type="button">
+            <span class="mic-dot" id="mic-dot"></span>
+            <span id="companion-toggle-label">🎤 Read with me</span>
+          </button>
+          <div id="companion-controls" class="companion-controls hidden">
+            <button id="companion-complete-btn" class="companion-btn success companion-next-word" type="button" title="Parent helper: mark word done and move on (Space)">
+              ✓ Next word
+            </button>
+            <button id="companion-hint-btn" class="companion-btn" type="button" title="Speak a gentle phonics hint">
+              💡 Hint
+            </button>
+            <button id="companion-say-word-btn" class="companion-btn" type="button" title="Read the whole word out loud">
+              🗣️ Say word
+            </button>
+            <button id="companion-listen-btn" class="companion-btn" type="button" title="Pause or resume microphone">
+              ⏸ Pause mic
+            </button>
+            <button id="companion-voice-btn" class="companion-btn subtle" type="button" title="Toggle spoken hints on/off">
+              🔊 Voice
+            </button>
+            <button id="companion-tune-btn" class="companion-btn subtle" type="button" title="Quick 45-second voice check to tune to this reader's voice">
+              🎙️ Tune
+            </button>
+            <button id="companion-reset-btn" class="companion-btn subtle" type="button" title="Reset current word">
+              ↺ Reset
+            </button>
+            <button id="companion-lab-btn" class="companion-btn subtle" type="button" title="Inspect local model output">
+              Lab
+            </button>
+          </div>
+        </div>
+
+        <div id="companion-feedback" class="companion-feedback hidden">
+          <span id="companion-msg" class="companion-msg"></span>
+          <div class="companion-feedback-right">
+            <button id="companion-learn-btn" class="companion-btn subtle hidden" type="button" title="Parent helper: she said it right — remember this sound and continue">
+              ✨ She said it
+            </button>
+            <span id="companion-privacy" class="companion-privacy">Local only · audio not saved</span>
+          </div>
+        </div>
+
+        <div id="book-finish-bar" class="book-finish-bar hidden">
+          <button id="book-read-again-btn" class="companion-btn" type="button">↺ Read again</button>
+          <button id="book-shelf-btn" class="companion-btn primary" type="button">📚 Pick another book</button>
+        </div>
+
+        <div id="companion-lab" class="companion-lab hidden">
+          <div class="lab-grid">
+            <div><strong>Model:</strong> <span id="lab-model">—</span></div>
+            <div><strong>Device:</strong> <span id="lab-device">—</span></div>
+            <div><strong>Voice TTS:</strong> <span id="lab-tts">—</span></div>
+            <div><strong>Heard IPA:</strong> <code id="lab-ipa">—</code></div>
+            <div><strong>Latency:</strong> <span id="lab-latency">—</span></div>
+            <div><strong>Match:</strong> <span id="lab-match">—</span></div>
+            <div><strong>Top CTC probs:</strong> <code id="lab-probs">—</code></div>
+          </div>
+          <div class="lab-sim-row">
+            <input id="lab-ipa-input" type="text" placeholder="Simulate IPA (e.g. k, æ, t or ʃ ɪ p)" />
+            <button id="lab-ipa-send" class="companion-btn subtle" type="button">Send IPA</button>
+          </div>
+        </div>
+      </aside>
     </div>
-    <div id="page-dots" class="dots"></div>
   </main>
 
   <!-- Quick voice calibration modal (local JSON only, no audio saved) -->

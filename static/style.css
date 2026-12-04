@@ -158,6 +158,21 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 
 /* ---------- Reader ---------- */
 #reader { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#reader.companion-open { max-width: 1220px; padding: 16px 24px; }
+.reader-layout {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.reader-book-col {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .close-book {
   position: fixed; top: 16px; right: 16px;
   width: 52px; height: 52px; border-radius: 50%;
@@ -184,7 +199,9 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 }
 .page-image-wrap {
   position: relative;
-  width: 100%; aspect-ratio: 1 / 1;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: min(62vh, 520px);
   background: #ffeede; border-radius: 16px; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
@@ -262,6 +279,8 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 .sentence .chunk.chunk-lit {
   color: #268c64;
   background: #d7f7e7;
+}
+.sentence .chunk.chunk-pop {
   animation: chunkPop 0.28s ease;
 }
 .sentence .chunk.chunk-silent {
@@ -289,15 +308,20 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
 
 .companion-bar {
   width: 100%;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 2px dashed #f5e2cf;
+  max-width: 720px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+#reader.companion-open .companion-bar {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
 }
 .companion-main-row {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -310,6 +334,58 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+@media (min-width: 900px) {
+  #reader.companion-open .reader-layout {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 22px;
+  }
+  #reader.companion-open .reader-book-col {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 740px;
+  }
+  #reader.companion-open .companion-bar {
+    flex: 0 0 320px;
+    width: 320px;
+    max-width: 320px;
+    align-items: stretch;
+    margin-top: 0;
+  }
+  #reader.companion-open .companion-main-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  #reader.companion-open #companion-toggle {
+    justify-content: center;
+    width: 100%;
+  }
+  #reader.companion-open .companion-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  #reader.companion-open .companion-controls .companion-btn {
+    justify-content: center;
+    width: 100%;
+  }
+  #reader.companion-open .companion-controls .companion-next-word {
+    grid-column: 1 / -1;
+    padding: 10px 14px;
+    font-size: 1rem;
+  }
+  #reader.companion-open .companion-feedback {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  #reader.companion-open .lab-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .companion-btn {
   display: inline-flex;

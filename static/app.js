@@ -374,10 +374,11 @@ function setCompanionMessage(text, celebrate = false) {
   el.classList.toggle("celebrate", celebrate);
 }
 
-function renderCompanionSentence() {
+function renderCompanionSentence(popWordIdx = null, popChunkIndices = null) {
   const el = $("#page-sentence");
   el.classList.add("companion-active");
   el.textContent = "";
+  const popSet = popChunkIndices ? new Set(popChunkIndices) : null;
 
   companion.words.forEach((wp, wIdx) => {
     if (wIdx > 0) el.appendChild(document.createTextNode(" "));
@@ -413,8 +414,14 @@ function renderCompanionSentence() {
       const chunkSpan = document.createElement("span");
       chunkSpan.className = "chunk";
       if (chunk.is_silent) chunkSpan.classList.add("chunk-silent");
-      if (isDone || litSet.has(chunk.index)) chunkSpan.classList.add("chunk-lit");
-      else if (isActive && chunk.index === nextChunkIdx) chunkSpan.classList.add("chunk-next");
+      if (isDone || litSet.has(chunk.index)) {
+        chunkSpan.classList.add("chunk-lit");
+        if (popSet && wIdx === popWordIdx && popSet.has(chunk.index)) {
+          chunkSpan.classList.add("chunk-pop");
+        }
+      } else if (isActive && chunk.index === nextChunkIdx) {
+        chunkSpan.classList.add("chunk-next");
+      }
       if (isActive && companion.hintedChunkIndex === chunk.index) {
         chunkSpan.classList.add("chunk-hinted");
       }
@@ -528,12 +535,15 @@ function finishWord(wIdx, message) {
   stopHintSpeech();
   clearLastMissed();
   companion.completedWords.add(wIdx);
-  companion.litByWord[wIdx] = new Set((wp.chunks || []).map((c) => c.index));
+  const allChunkIdxs = (wp.chunks || []).map((c) => c.index);
+  const prevLit = companion.litByWord[wIdx] || new Set();
+  const newlyLitForWord = allChunkIdxs.filter((idx) => !prevLit.has(idx));
+  companion.litByWord[wIdx] = new Set(allChunkIdxs);
   companion.uncertainCount = 0;
   companion.hintedChunkIndex = null;
   companion.lastProgressAt = Date.now();
   companion.pendingSegments = [];
-  renderCompanionSentence();
+  renderCompanionSentence(wIdx, newlyLitForWord);
 
   const gen = companion.pageGen;
   const allDone = companion.completedWords.size >= companion.words.length;
@@ -846,7 +856,7 @@ function applyMatchResponse(data, expectedGen, expectedWordIdx, { isInterim = fa
       }
     }
     setCompanionMessage(m.message, m.status === "ready_to_blend" && newlyLit);
-    renderCompanionSentence();
+    renderCompanionSentence(expectedWordIdx, newlyLit ? m.newly_lit_indices : null);
     return;
   }
 
@@ -1319,6 +1329,7 @@ async function startCompanion() {
   if (!currentStory) return;
   companion.active = true;
   companion.micPaused = false;
+  $("#reader").classList.add("companion-open");
   $("#companion-toggle").classList.add("active");
   $("#companion-toggle-label").textContent = "Listening...";
   $("#companion-controls").classList.remove("hidden");
@@ -1386,6 +1397,7 @@ function stopCompanion() {
   clearLastMissed();
   stopMicCapture();
   clearBookCelebration();
+  $("#reader").classList.remove("companion-open");
   $("#companion-toggle").classList.remove("active");
   $("#companion-toggle-label").textContent = "🎤 Read with me";
   $("#companion-controls").classList.add("hidden");
@@ -1769,7 +1781,7 @@ async function handlePassiveLearn() {
         ? `Remembered! Now put the sounds together and say "${wp.word}".`
         : "Remembered that sound! Keep going..."
     );
-    renderCompanionSentence();
+    renderCompanionSentence(wIdx, [missed.nextChunkIdx]);
   }
 }
 

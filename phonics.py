@@ -126,47 +126,47 @@ PHONEME_HINTS: Dict[str, Tuple[str, str]] = {
 # than saying misleading letter names. Backup example is chosen whenever the
 # primary example matches the target word so a hint never spoils the word!
 SPOKEN_PHONEME_EXAMPLES: Dict[str, Tuple[str, str, str]] = {
-    "p": ("pig", "pop", "Try the sound, /p/, like at the start of {ex}!"),
-    "b": ("bug", "ball", "Try the sound, /b/, like at the start of {ex}!"),
-    "t": ("top", "tiger", "Try the sound, /t/, like at the start of {ex}!"),
-    "d": ("dog", "duck", "Try the sound, /d/, like at the start of {ex}!"),
-    "k": ("cat", "cup", "Try the sound, /k/, like at the start of {ex}!"),
-    "ɡ": ("goat", "gift", "Try the sound, /ɡ/, like at the start of {ex}!"),
-    "f": ("fish", "fan", "Try the sound, /f/, like at the start of {ex}!"),
-    "v": ("van", "vest", "Try the sound, /v/, like at the start of {ex}!"),
-    "θ": ("thumb", "bath", "Try the soft /θ/ sound, tongue between your teeth, like in {ex}!"),
-    "ð": ("this", "that", "Try the buzzy /ð/ sound, like at the start of {ex}!"),
-    "s": ("sun", "sock", "Try the snake sound, /s/, like at the start of {ex}!"),
-    "z": ("zip", "zoo", "Try the busy bee sound, /z/, like at the start of {ex}!"),
-    "ʃ": ("shoe", "ship", "Make the quiet sound, /ʃ/, like at the start of {ex}!"),
-    "ʒ": ("measure", "treasure", "Try the soft sound, /ʒ/, like in {ex}!"),
-    "h": ("hat", "hop", "Try a warm breath sound, /h/, like at the start of {ex}!"),
-    "tʃ": ("cheese", "chip", "Make the train sound, /tʃ/, like at the start of {ex}!"),
-    "dʒ": ("jam", "jump", "Try the sound, /dʒ/, like at the start of {ex}!"),
-    "m": ("mat", "moon", "Try the yummy sound, /mː/, like at the start of {ex}!"),
-    "n": ("net", "nest", "Try the nose sound, /nː/, like at the start of {ex}!"),
-    "ŋ": ("ring", "song", "Try the ringing sound, /ŋ/, like at the end of {ex}!"),
-    "l": ("log", "lamp", "Try the sound, /l/, like at the start of {ex}!"),
-    "ɹ": ("red", "rain", "Try the sound, /ɹ/, like at the start of {ex}!"),
-    "w": ("web", "wind", "Try the sound, /w/, like at the start of {ex}!"),
-    "j": ("yes", "yellow", "Try the sound, /j/, like at the start of {ex}!"),
-    "æ": ("apple", "ant", "Try the sound, /æː/, like at the start of {ex}!"),
-    "ɛ": ("egg", "elephant", "Try the sound, /ɛ/, like at the start of {ex}!"),
-    "ɪ": ("igloo", "itch", "Try the sound, /ɪ/, like at the start of {ex}!"),
-    "ɑ": ("octopus", "otter", "Try the sound, /ɑː/, like at the start of {ex}!"),
-    "ɔ": ("dog", "paw", "Try the sound, /ɔː/, like in {ex}!"),
-    "ʌ": ("umbrella", "up", "Try the sound, /ʌ/, like at the start of {ex}!"),
-    "ʊ": ("book", "foot", "Try the sound, /ʊ/, like in {ex}!"),
+    "p": ("pig", "pop", "Try the sound, /p/, like at the start of... {ex}!"),
+    "b": ("bug", "ball", "Try the sound, /b/, like at the start of... {ex}!"),
+    "t": ("top", "tiger", "Try the sound, /t/, like at the start of... {ex}!"),
+    "d": ("dog", "duck", "Try the sound, /d/, like at the start of... {ex}!"),
+    "k": ("cat", "cup", "Try the sound, /k/, like at the start of... {ex}!"),
+    "ɡ": ("goat", "gift", "Try the sound, /ɡ/, like at the start of... {ex}!"),
+    "f": ("fish", "fan", "Try the sound, /f/, like at the start of... {ex}!"),
+    "v": ("van", "vest", "Try the sound, /v/, like at the start of... {ex}!"),
+    "θ": ("thumb", "bath", "Try the soft /θ/ sound, tongue between your teeth, like in... {ex}!"),
+    "ð": ("this", "that", "Try the buzzy /ð/ sound, like at the start of... {ex}!"),
+    "s": ("sun", "sock", "Try the snake sound, /s/, like at the start of... {ex}!"),
+    "z": ("zip", "zoo", "Try the busy bee sound, /z/, like at the start of... {ex}!"),
+    "ʃ": ("shoe", "ship", "Make the quiet sound, /ʃ/, like at the start of... {ex}!"),
+    "ʒ": ("measure", "treasure", "Try the soft sound, /ʒ/, like in... {ex}!"),
+    "h": ("hat", "hop", "Try a warm breath sound, /h/, like at the start of... {ex}!"),
+    "tʃ": ("cheese", "chip", "Make the train sound, /tʃ/, like at the start of... {ex}!"),
+    "dʒ": ("jam", "jump", "Try the sound, /dʒ/, like at the start of... {ex}!"),
+    "m": ("mat", "moon", "Try the yummy sound, /mː/, like at the start of... {ex}!"),
+    "n": ("net", "nest", "Try the nose sound, /nː/, like at the start of... {ex}!"),
+    "ŋ": ("ring", "song", "Try the ringing sound, /ŋ/, like at the end of... {ex}!"),
+    "l": ("log", "lamp", "Try the sound, /l/, like at the start of... {ex}!"),
+    "ɹ": ("red", "rain", "Try the sound, /ɹ/, like at the start of... {ex}!"),
+    "w": ("web", "wind", "Try the sound, /w/, like at the start of... {ex}!"),
+    "j": ("yes", "yellow", "Try the sound, /j/, like at the start of... {ex}!"),
+    "æ": ("apple", "ant", "Try the sound, /æː/, like at the start of... {ex}!"),
+    "ɛ": ("egg", "elephant", "Try the sound, /ɛ/, like at the start of... {ex}!"),
+    "ɪ": ("igloo", "itch", "Try the sound, /ɪ/, like at the start of... {ex}!"),
+    "ɑ": ("octopus", "otter", "Try the sound, /ɑː/, like at the start of... {ex}!"),
+    "ɔ": ("dog", "paw", "Try the sound, /ɔː/, like in... {ex}!"),
+    "ʌ": ("umbrella", "up", "Try the sound, /ʌ/, like at the start of... {ex}!"),
+    "ʊ": ("book", "foot", "Try the sound, /ʊ/, like in... {ex}!"),
     "ə": ("about", "banana", "Try a soft sound, /ə/!"),
-    "eɪ": ("rain", "cake", "This vowel says its name, /eɪ/, like in {ex}!"),
-    "i": ("tree", "feet", "This vowel says its name, /iː/, like in {ex}!"),
-    "aɪ": ("kite", "bike", "This vowel says its name, /aɪ/, like in {ex}!"),
-    "oʊ": ("goat", "boat", "This vowel says its name, /oʊ/, like in {ex}!"),
-    "u": ("moon", "spoon", "Try the sound, /uː/, like in {ex}!"),
-    "ju": ("mule", "unicorn", "This vowel says its name, /juː/, like in {ex}!"),
-    "aʊ": ("cow", "owl", "Try the sound, /aʊ/, like in {ex}!"),
-    "ɔɪ": ("boy", "toy", "Try the sound, /ɔɪ/, like in {ex}!"),
-    "ɝ": ("bird", "fern", "Try the sound, /ɝ/, like in {ex}!"),
+    "eɪ": ("rain", "cake", "This vowel says its name, /eɪ/, like in... {ex}!"),
+    "i": ("tree", "feet", "This vowel says its name, /iː/, like in... {ex}!"),
+    "aɪ": ("kite", "bike", "This vowel says its name, /aɪ/, like in... {ex}!"),
+    "oʊ": ("goat", "boat", "This vowel says its name, /oʊ/, like in... {ex}!"),
+    "u": ("moon", "spoon", "Try the sound, /uː/, like in... {ex}!"),
+    "ju": ("mule", "unicorn", "This vowel says its name, /juː/, like in... {ex}!"),
+    "aʊ": ("cow", "owl", "Try the sound, /aʊ/, like in... {ex}!"),
+    "ɔɪ": ("boy", "toy", "Try the sound, /ɔɪ/, like in... {ex}!"),
+    "ɝ": ("bird", "fern", "Try the sound, /ɝ/, like in... {ex}!"),
 }
 
 
@@ -183,16 +183,16 @@ def _spoken_hint_for(
 
     if primary == ["k", "s"]:
         ex = "box" if target_word_lower == "fox" else "fox"
-        return f"This letter makes two quick sounds together, like at the end of {ex}!"
+        return f"This letter makes two quick sounds together, like at the end of... {ex}!"
     if primary == ["k", "w"]:
         ex = "quack" if target_word_lower == "queen" else "queen"
-        return f"These two letters together sound like the start of {ex}!"
+        return f"These two letters together sound like the start of... {ex}!"
     if primary == ["ɑ", "ɹ"]:
         ex = "car" if target_word_lower == "star" else "star"
-        return f"Make the pirate sound, like in {ex}!"
+        return f"Make the pirate sound, like in... {ex}!"
     if primary == ["ɔ", "ɹ"]:
         ex = "corn" if target_word_lower == "fork" else "fork"
-        return f"These letters together sound like in {ex}!"
+        return f"These letters together sound like in... {ex}!"
 
     entry = SPOKEN_PHONEME_EXAMPLES.get(key)
     if not entry:
