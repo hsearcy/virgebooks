@@ -256,6 +256,19 @@ class PhonicsMatcherTests(unittest.TestCase):
         self.assertTrue(res.word_complete)
         self.assertEqual(res.match_type, "whole_word")
 
+    def test_acoustic_support_rescues_soft_isolated_p_t_s_on_blank_decode(self):
+        for word, phone in [("pig", "p"), ("top", "t"), ("sun", "s")]:
+            plan = phonics.plan_word(word)
+            res = phonics_matcher.match_word_attempt(
+                plan, "", lit_chunk_indices=[], frame_probs={phone: 0.30}
+            )
+            self.assertEqual(res.lit_chunk_indices, [0], f"Expected soft {phone} to light {word}")
+            # Unrelated phone should NOT light the chunk
+            res_wrong = phonics_matcher.match_word_attempt(
+                plan, "", lit_chunk_indices=[], frame_probs={"m": 0.45}
+            )
+            self.assertEqual(res_wrong.lit_chunk_indices, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -393,7 +393,16 @@ def _score_single_chunk(
         return 0.0
     collapsed = _collapse_repeats(list(observed))
     if not collapsed:
-        return 0.0
+        # Rescue very soft isolated unvoiced consonants (/p/, /t/, /k/, /s/, /f/)
+        # where CTC greedy argmax stayed blank but softmax clearly peaked on the phone.
+        best_blank = 0.0
+        for opt in chunk.ipa_options:
+            norm_opt = [normalize_phone(p) for p in opt]
+            if len(norm_opt) == 1 and norm_opt[0] not in VOWELS:
+                sup = _acoustic_support(norm_opt[0], norm_probs)
+                if sup >= 0.25:
+                    best_blank = max(best_blank, min(0.80, 0.55 + sup * 0.6))
+        return best_blank
 
     best = 0.0
     for opt in chunk.ipa_options:

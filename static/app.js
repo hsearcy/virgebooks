@@ -323,6 +323,7 @@ const companion = {
   silenceMs: 0,
   speechMs: 0,
   activeSpeechMs: 0,
+  peakZcrHz: 0,
   lastInterimMs: 0,
 };
 
@@ -1030,17 +1031,21 @@ async function startMicCapture() {
     return false;
   }
   try {
+    // Keep echoCancellation ON (for barge-in over hints), but turn
+    // noiseSuppression OFF: WebRTC noise suppression actively suppresses
+    // unvoiced phonics sounds like pure "sss", "fff", "shhh", and crisp
+    // "t"/"p"/"k" air puffs as background hiss/clicks.
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
-        noiseSuppression: true,
+        noiseSuppression: false,
         autoGainControl: true,
       },
     });
     const Ctx = window.AudioContext || window.webkitAudioContext;
     const ctx = new Ctx();
     const source = ctx.createMediaStreamSource(stream);
-    const processor = ctx.createScriptProcessor(2048, 1, 1);
+    const processor = ctx.createScriptProcessor(1024, 1, 1);
 
     companion.stream = stream;
     companion.audioCtx = ctx;
@@ -1055,16 +1060,22 @@ async function startMicCapture() {
     companion.silenceMs = 0;
     companion.speechMs = 0;
     companion.activeSpeechMs = 0;
+    companion.peakZcrHz = 0;
     companion.lastInterimMs = 0;
 
-    const frameMs = (2048 / ctx.sampleRate) * 1000;
-    // Short 220ms pause threshold + 420ms interim checks so quick sounding-out
-    // ("c" ... "a" ... "t" with subsecond pauses) lights up responsively, while
-    // an adaptive noise floor + minimum active speech duration filters room noise.
+    const frameMs = (1024 / ctx.sampleRate) * 1000;
+    // Dual-band VAD:
+    //  - Voiced sounds trigger on RMS above the adaptive room noise floor.
+    //  - Pure unvoiced phonics ("sss", "fff", "shhh", "t", "p", "k") have low
+    //    RMS (~0.008-0.016) but high zero-crossing frequency (>= 2200 Hz),
+    //    separating them cleanly from low-frequency room hum and table bumps.
     const END_SILENCE_MS = 220;
     const MAX_SPEECH_MS = 2600;
     const INTERIM_MS = 420;
-    const MIN_ACTIVE_SPEECH_MS = 95;
+    const MIN_VOICED_SPEECH_MS = 95;
+    const MIN_UNVOICED_SPEECH_MS = 38;
+    const UNVOICED_ZCR_START_HZ = 2200;
+    const UNVOICED_ZCR_CONT_HZ = 1900;
 
     processor.onaudioprocess = (ev) => {
       if (!companion.active || companion.micPaused || !companion.modelReady) {
@@ -1076,21 +1087,34 @@ async function startMicCapture() {
       copy.set(input);
 
       let sumSq = 0;
-      for (let i = 0; i < copy.length; i++) sumSq += copy[i] * copy[i];
+      let crossings = 0;
+      let prevSign = copy[0] >= 0;
+      for (let i = 0; i < copy.length; i++) {
+        const v = copy[i];
+        sumSq += v * v;
+        const sign = v >= 0;
+        if (sign !== prevSign) {
+          crossings += 1;
+          prevSign = sign;
+        }
+      }
       const rms = Math.sqrt(sumSq / copy.length);
+      const zcrHz = (crossings / (2 * copy.length)) * ctx.sampleRate;
 
       // While a spoken hint is playing: never send speaker bleed to recognition,
-      // but allow the child to barge in by speaking clearly (~85ms above
-      // bargeRms), immediately cutting off the hint and capturing her speech.
+      // but allow the reader to barge in by speaking clearly (~85ms above
+      // bargeRms), immediately cutting off the hint and capturing their speech.
       if (companion.speakingHint) {
         const bargeRms = Math.max(0.036, companion.noiseFloor * 4.2);
+        const unvoicedBarge =
+          rms >= Math.max(0.012, companion.noiseFloor * 2.2) && zcrHz >= 2800;
         const pastStartup = Date.now() - companion.hintStartedAt >= 150;
-        if (pastStartup && rms >= bargeRms) {
+        if (pastStartup && (rms >= bargeRms || unvoicedBarge)) {
           companion.bargeFrames += 1;
           companion.bargeBuffer.push(copy);
-          while (companion.bargeBuffer.length > 3) companion.bargeBuffer.shift();
+          while (companion.bargeBuffer.length > 5) companion.bargeBuffer.shift();
           $("#mic-dot").classList.add("hearing");
-          if (companion.bargeFrames >= 2) {
+          if (companion.bargeFrames >= 4) {
             const onsetChunks = companion.bargeBuffer.slice();
             stopHintSpeech();
             companion.speaking = true;
@@ -1099,6 +1123,7 @@ async function startMicCapture() {
             companion.silenceMs = 0;
             companion.speechMs = onsetChunks.length * frameMs;
             companion.activeSpeechMs = companion.speechMs;
+            companion.peakZcrHz = zcrHz;
             companion.lastInterimMs = 0;
           }
         } else {
@@ -1114,39 +1139,47 @@ async function startMicCapture() {
         return;
       }
 
-      const startRms = Math.max(0.022, companion.noiseFloor * 2.8);
-      const contRms = Math.max(0.014, companion.noiseFloor * 1.9);
+      const startRms = Math.max(0.020, companion.noiseFloor * 2.6);
+      const contRms = Math.max(0.013, companion.noiseFloor * 1.8);
+      const unvoicedStart =
+        rms >= Math.max(0.0055, companion.noiseFloor * 1.35) && zcrHz >= UNVOICED_ZCR_START_HZ;
+      const unvoicedCont =
+        rms >= Math.max(0.0045, companion.noiseFloor * 1.2) && zcrHz >= UNVOICED_ZCR_CONT_HZ;
+      const isStart = rms >= startRms || unvoicedStart;
+      const isCont = rms >= contRms || unvoicedCont;
 
-      $("#mic-dot").classList.toggle("hearing", rms >= startRms);
+      $("#mic-dot").classList.toggle("hearing", isStart);
 
       if (!companion.speaking) {
-        if (rms < startRms) {
+        if (!isStart) {
           // Track ambient room noise slowly so background noise doesn't trigger VAD.
           companion.noiseFloor = Math.min(
-            0.04,
-            Math.max(0.004, companion.noiseFloor * 0.96 + rms * 0.04)
+            0.035,
+            Math.max(0.0035, companion.noiseFloor * 0.96 + rms * 0.04)
           );
         }
         companion.preRoll.push(copy);
-        // Keep ~170ms of pre-roll so initial consonants (/k/, /p/, /t/) are never clipped.
-        while (companion.preRoll.length > 4) companion.preRoll.shift();
-        if (rms >= startRms) {
+        // Keep ~170ms of pre-roll (8 frames of 1024 at 48kHz) so initial stops aren't clipped.
+        while (companion.preRoll.length > 8) companion.preRoll.shift();
+        if (isStart) {
           companion.speaking = true;
           companion.speechChunks = companion.preRoll.slice();
           companion.preRoll = [];
           companion.silenceMs = 0;
           companion.speechMs = frameMs;
           companion.activeSpeechMs = frameMs;
+          companion.peakZcrHz = zcrHz;
           companion.lastInterimMs = 0;
         }
       } else {
         companion.speechChunks.push(copy);
         companion.speechMs += frameMs;
-        if (rms < contRms) {
-          companion.silenceMs += frameMs;
-        } else {
+        if (isCont) {
           companion.silenceMs = 0;
           companion.activeSpeechMs += frameMs;
+          if (zcrHz > companion.peakZcrHz) companion.peakZcrHz = zcrHz;
+        } else {
+          companion.silenceMs += frameMs;
         }
 
         const shouldFlush =
@@ -1158,13 +1191,18 @@ async function startMicCapture() {
           !companion.inFlight;
 
         if (shouldFlush) {
-          const hadRealSpeech = companion.activeSpeechMs >= MIN_ACTIVE_SPEECH_MS;
+          const minRequiredMs =
+            companion.peakZcrHz >= UNVOICED_ZCR_START_HZ
+              ? MIN_UNVOICED_SPEECH_MS
+              : MIN_VOICED_SPEECH_MS;
+          const hadRealSpeech = companion.activeSpeechMs >= minRequiredMs;
           const chunksToSend = hadRealSpeech ? companion.speechChunks : null;
           companion.speaking = false;
           companion.speechChunks = [];
           companion.silenceMs = 0;
           companion.speechMs = 0;
           companion.activeSpeechMs = 0;
+          companion.peakZcrHz = 0;
           companion.lastInterimMs = 0;
           if (chunksToSend) {
             const blob = encodeWav16k(chunksToSend, ctx.sampleRate);

@@ -26,7 +26,8 @@ DEFAULT_DEVICE = os.environ.get("VB_SPEECH_DEVICE", "auto").strip().lower()
 TARGET_SAMPLE_RATE = 16000
 MAX_AUDIO_SECONDS = 20.0
 MIN_AUDIO_SECONDS = 0.08
-SILENCE_RMS_THRESHOLD = 0.004
+SILENCE_RMS_THRESHOLD = 0.0025
+SILENCE_PEAK_RMS_THRESHOLD = 0.007
 
 
 @dataclass
@@ -69,18 +70,33 @@ def resample_to_16k(audio: np.ndarray, sample_rate: int) -> np.ndarray:
     return resampled.astype(np.float32, copy=False)
 
 
-def prepare_audio(audio: np.ndarray, sample_rate: int = TARGET_SAMPLE_RATE) -> Tuple[np.ndarray, float]:
-    """Ensure 16 kHz mono float32 audio, clip to MAX_AUDIO_SECONDS, return (wav, rms)."""
+def prepare_audio(
+    audio: np.ndarray, sample_rate: int = TARGET_SAMPLE_RATE
+) -> Tuple[np.ndarray, float, float]:
+    """Ensure 16 kHz mono float32 audio, clip to MAX_AUDIO_SECONDS.
+
+    Returns (wav, clip_rms, peak_frame_rms). Using peak_frame_rms prevents
+    short crisp unvoiced stops (/p/, /t/, /k/) surrounded by silence from
+    being discarded as silent by clip-wide RMS averaging.
+    """
     wav = resample_to_16k(np.asarray(audio, dtype=np.float32).reshape(-1), sample_rate)
     max_samples = int(MAX_AUDIO_SECONDS * TARGET_SAMPLE_RATE)
     if wav.size > max_samples:
         wav = wav[-max_samples:]
     if wav.size == 0:
-        return wav, 0.0
+        return wav, 0.0, 0.0
     # Remove tiny DC offset before RMS check
     wav = wav - float(np.mean(wav))
     rms = float(np.sqrt(np.mean(wav * wav)))
-    return wav, rms
+    # Peak 25 ms frame RMS (400 samples at 16 kHz)
+    win = 400
+    if wav.size <= win:
+        peak_rms = rms
+    else:
+        n_frames = wav.size // win
+        frames = wav[: n_frames * win].reshape(n_frames, win)
+        peak_rms = float(np.sqrt(np.max(np.mean(frames * frames, axis=1))))
+    return wav, rms, peak_rms
 
 
 class PaskettiPhoneticEngine:
@@ -198,10 +214,13 @@ class PaskettiPhoneticEngine:
         self, audio: np.ndarray, sample_rate: int = TARGET_SAMPLE_RATE
     ) -> RecognitionOutput:
         """Run phonetic CTC recognition on an in-memory float32 waveform."""
-        wav, rms = prepare_audio(audio, sample_rate)
+        wav, rms, peak_rms = prepare_audio(audio, sample_rate)
         duration_ms = (wav.size / TARGET_SAMPLE_RATE) * 1000.0
 
-        if wav.size < int(MIN_AUDIO_SECONDS * TARGET_SAMPLE_RATE) or rms < SILENCE_RMS_THRESHOLD:
+        if (
+            wav.size < int(MIN_AUDIO_SECONDS * TARGET_SAMPLE_RATE)
+            or (rms < SILENCE_RMS_THRESHOLD and peak_rms < SILENCE_PEAK_RMS_THRESHOLD)
+        ):
             return RecognitionOutput(
                 ipa="",
                 frame_probs={},
