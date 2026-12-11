@@ -243,6 +243,10 @@ function turn(delta) {
 
 $("#next").addEventListener("click", () => turn(1));
 $("#prev").addEventListener("click", () => turn(-1));
+$("#print-book").addEventListener("click", () => {
+  if (!currentStory || !currentStory.id) return;
+  window.open(`/print/${encodeURIComponent(currentStory.id)}`, "_blank");
+});
 $("#close-book").addEventListener("click", () => {
   stopCompanion();
   currentStory = null;

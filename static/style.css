@@ -173,12 +173,19 @@ select { font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 12px;
   flex-direction: column;
   align-items: center;
 }
-.close-book {
+.reader-top-actions {
   position: fixed; top: 16px; right: 16px;
+  display: flex; align-items: center; gap: 10px;
+  z-index: 10;
+}
+.reader-icon-btn {
   width: 52px; height: 52px; border-radius: 50%;
   border: none; background: var(--card); box-shadow: var(--shadow);
-  font-size: 1.5rem; cursor: pointer; color: var(--ink); z-index: 10;
+  font-size: 1.45rem; cursor: pointer; color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform 0.08s ease;
 }
+.reader-icon-btn:active { transform: scale(0.94); }
 .book {
   display: flex; align-items: center; gap: 10px;
   width: 100%; max-width: 720px;

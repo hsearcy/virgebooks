@@ -1,0 +1,773 @@
+:root {
+  --bg: #fff7ed;
+  --card: #ffffff;
+  --ink: #4a3b2a;
+  --muted: #8a7a66;
+  --accent: #ff8a5c;
+  --accent-2: #6cc4a1;
+  --warm-border: #ffd7b5;
+  --shadow: 0 10px 28px rgba(120, 80, 40, 0.16);
+}
+
+@font-face {
+  font-family: "Andika";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/static/fonts/andika-regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Andika";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/static/fonts/andika-bold.woff2") format("woff2");
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: "Andika", "Comic Sans MS", "Chalkboard SE", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+/* ---------- Screen Toolbar & Instructions ---------- */
+
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-bottom: 2px solid #f4dfd0;
+  box-shadow: 0 4px 16px rgba(120, 80, 40, 0.08);
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.toolbar-title-wrap {
+  min-width: 0;
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolbar-summary {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.tool-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: #6a5946;
+}
+
+.tool-field select {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: normal;
+  color: var(--ink);
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px solid #f0d7c0;
+  background: #fff;
+}
+
+.tool-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #6a5946;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tool-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 2px solid #ead8c7;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+.tool-btn:hover { background: #fff8f0; }
+
+.print-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #e06a3d;
+  transition: transform 0.08s ease;
+}
+.print-primary-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #e06a3d;
+}
+
+.print-tips {
+  max-width: 960px;
+  margin: 18px auto 6px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: #fff;
+  border: 2px solid #f4dfd0;
+  color: #5b4936;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  text-align: center;
+}
+.print-tips strong {
+  color: var(--ink);
+}
+.tip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- Manual Two-Sided Wizard Panel ---------- */
+
+.manual-panel {
+  max-width: 960px;
+  margin: 18px auto 6px;
+  padding: 16px 18px 14px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 2px solid #f4dfd0;
+  box-shadow: 0 6px 18px rgba(120, 80, 40, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-steps {
+  display: grid;
+  grid-template-columns: 1fr minmax(190px, 0.85fr) 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.manual-step-card {
+  border: 2px solid #f0dfd0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #fffcf8;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.manual-step-card:hover {
+  border-color: #f4be9c;
+}
+
+.manual-step-card.active {
+  border-color: var(--accent);
+  background: #fff8f1;
+  box-shadow: 0 0 0 3px rgba(255, 138, 92, 0.16);
+}
+
+.manual-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.step-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffe3d1;
+  color: #b8531b;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.manual-step-card.active .step-badge {
+  background: var(--accent);
+  color: #fff;
+}
+
+.step-title {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.step-done-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e3f7ee;
+  color: #1f7a56;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.step-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.38;
+  color: #6b5a47;
+}
+
+.manual-step-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 2px solid #f0d7c0;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.manual-step-btn:active {
+  transform: scale(0.97);
+}
+
+.manual-step-card.active .manual-step-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 3px 0 #e06a3d;
+}
+
+.manual-flip-callout {
+  border-radius: 14px;
+  padding: 12px 13px;
+  background: #fff7ed;
+  border: 1.5px dashed #e7c9ae;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.flip-icon {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.flip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: #6b5a47;
+}
+
+.flip-text strong {
+  color: var(--ink);
+}
+
+.manual-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 22px;
+  padding-top: 8px;
+  border-top: 1px solid #f2e4d7;
+}
+
+.sheet.rotated-180 {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 780px) {
+  .manual-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Sheet Preview Stage ---------- */
+
+.sheets-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 18px 16px 48px;
+}
+
+.loading-msg,
+.error-msg {
+  color: var(--muted);
+  font-size: 1.1rem;
+  padding: 36px 16px;
+  text-align: center;
+}
+
+.sheet-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet-caption {
+  width: min(960px, 94vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.88rem;
+  color: var(--muted);
+  padding: 0 4px;
+}
+.sheet-caption strong {
+  color: var(--ink);
+}
+
+/* ---------- Printable Landscape Sheet ---------- */
+/* Uses --u (1% of sheet width) so screen preview (1cqw) and printed output
+   (0.11in on US Letter / 2.97mm on A4) keep identical proportions. */
+
+.sheet {
+  position: relative;
+  width: min(960px, 94vw);
+  aspect-ratio: 11 / 8.5;
+  container-type: inline-size;
+  --u: 1cqw;
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body.paper-a4 .sheet {
+  aspect-ratio: 297 / 210;
+}
+
+/* Center fold line + subtle crease shadow on screen */
+.fold-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  pointer-events: none;
+  z-index: 5;
+  display: none;
+}
+
+body.show-fold-guide .fold-line {
+  display: block;
+  border-left: 1px dashed #d6c5b4;
+}
+
+/* Gentle visual fold shading on screen only */
+.sheet::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 10px);
+  width: 20px;
+  background: linear-gradient(
+    to right,
+    rgba(120, 80, 40, 0) 0%,
+    rgba(120, 80, 40, 0.06) 49%,
+    rgba(120, 80, 40, 0.12) 50%,
+    rgba(120, 80, 40, 0.05) 51%,
+    rgba(120, 80, 40, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ---------- Individual Half-Page ---------- */
+
+.half-page {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  padding: calc(4.2 * var(--u)) calc(4.4 * var(--u)) calc(3.8 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+/* Front cover */
+.half-page.kind-cover {
+  padding: calc(3.8 * var(--u));
+  justify-content: center;
+}
+
+.cover-frame {
+  width: 100%;
+  height: 100%;
+  border: calc(0.45 * var(--u)) solid var(--warm-border);
+  border-radius: calc(2.2 * var(--u));
+  padding: calc(2.8 * var(--u)) calc(2.6 * var(--u)) calc(2.2 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(1.8 * var(--u));
+}
+
+.cover-title {
+  margin: 0;
+  font-size: calc(3.15 * var(--u));
+  font-weight: 700;
+  line-height: 1.18;
+  text-align: center;
+  color: var(--ink);
+}
+
+.cover-art-wrap {
+  width: calc(34 * var(--u));
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: calc(1.8 * var(--u));
+  overflow: hidden;
+  background: #fff7ed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 1 auto;
+}
+
+.cover-art-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cover-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(0.35 * var(--u));
+  text-align: center;
+}
+
+.cover-brand {
+  font-size: calc(1.35 * var(--u));
+  font-weight: 700;
+  color: #b48c6a;
+  letter-spacing: 0.03em;
+}
+
+.cover-level {
+  font-size: calc(1.1 * var(--u));
+  color: #9e8b76;
+}
+
+/* Story page & The End page */
+.half-page.kind-story,
+.half-page.kind-end {
+  justify-content: flex-start;
+  gap: calc(2.8 * var(--u));
+}
+
+.page-art-wrap {
+  width: calc(38.5 * var(--u));
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: calc(1.8 * var(--u));
+  overflow: hidden;
+  background: #fffaf4;
+  border: calc(0.18 * var(--u)) solid #f2e2d2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.paper-a4 .page-art-wrap {
+  width: calc(35.5 * var(--u));
+}
+
+body.paper-a4 .cover-art-wrap {
+  width: calc(31.5 * var(--u));
+}
+
+.page-art-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.art-placeholder {
+  font-size: calc(5 * var(--u));
+  color: #d8c2ac;
+}
+
+.page-text-wrap {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 calc(0.6 * var(--u));
+}
+
+.page-sentence {
+  margin: 0;
+  font-size: calc(2.85 * var(--u));
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: 0.015em;
+  text-align: center;
+  color: var(--ink);
+}
+
+.half-page.kind-end .page-sentence {
+  font-size: calc(3.3 * var(--u));
+  color: #5a4632;
+}
+
+.page-num {
+  position: absolute;
+  bottom: calc(2.2 * var(--u));
+  font-size: calc(1.35 * var(--u));
+  font-weight: 700;
+  color: #a3917d;
+  display: none;
+}
+
+body.show-page-numbers .page-num {
+  display: block;
+}
+
+.half-page.side-left .page-num {
+  left: calc(4.4 * var(--u));
+}
+
+.half-page.side-right .page-num {
+  right: calc(4.4 * var(--u));
+}
+
+/* Inside front: "This book belongs to" */
+.half-page.kind-belongs_to {
+  justify-content: center;
+  text-align: center;
+}
+
+.belongs-box {
+  width: 86%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2.4 * var(--u));
+}
+
+.belongs-icon {
+  font-size: calc(3.6 * var(--u));
+  line-height: 1;
+}
+
+.belongs-heading {
+  margin: 0;
+  font-size: calc(2.2 * var(--u));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.belongs-line {
+  width: 100%;
+  height: calc(5.5 * var(--u));
+  border-bottom: calc(0.22 * var(--u)) solid #cbb8a4;
+}
+
+.belongs-sub {
+  margin: 0;
+  font-size: calc(1.3 * var(--u));
+  color: #9e8b76;
+}
+
+/* Sketch filler page (only when slack == 3) */
+.half-page.kind-sketch {
+  justify-content: flex-start;
+  gap: calc(2.2 * var(--u));
+}
+
+.sketch-heading {
+  margin: 0;
+  font-size: calc(2.1 * var(--u));
+  font-weight: 700;
+  color: #6d5b48;
+  text-align: center;
+}
+
+.sketch-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  border: calc(0.25 * var(--u)) dashed #d9c6b3;
+  border-radius: calc(1.8 * var(--u));
+}
+
+/* Back cover */
+.half-page.kind-back_cover {
+  justify-content: flex-end;
+  padding-bottom: calc(9 * var(--u));
+  text-align: center;
+}
+
+.back-colophon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(0.9 * var(--u));
+}
+
+.back-logo {
+  font-size: calc(2.1 * var(--u));
+  font-weight: 700;
+  color: #9b7a5b;
+}
+
+.back-title {
+  font-size: calc(1.45 * var(--u));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.back-meta {
+  font-size: calc(1.2 * var(--u));
+  color: #9c8a76;
+}
+
+/* ---------- Actual Print Output ---------- */
+
+@media print {
+  html, body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .sheets-stage {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .sheet-block {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .sheet-block:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .sheet {
+    width: 11in !important;
+    height: 8.48in !important;
+    max-width: none !important;
+    aspect-ratio: auto !important;
+    container-type: normal !important;
+    --u: 0.11in !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body.paper-a4 .sheet {
+    width: 297mm !important;
+    height: 209.5mm !important;
+    --u: 2.97mm !important;
+  }
+
+  .sheet::after {
+    display: none !important;
+  }
+}

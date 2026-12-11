@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Print Booklet · VirgeBooks</title>
+  <link rel="stylesheet" href="/static/print.css" />
+  <style id="page-size-style">@page { size: letter landscape; margin: 0; }</style>
+</head>
+<body class="paper-letter show-fold-guide show-page-numbers">
+  <header class="print-toolbar no-print">
+    <div class="toolbar-left">
+      <button id="back-btn" class="tool-btn subtle" type="button">← Back</button>
+      <div class="toolbar-title-wrap">
+        <h1 id="book-title" class="toolbar-title">Loading booklet…</h1>
+        <p id="book-summary" class="toolbar-summary"></p>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <label class="tool-field">
+        <span>Layout</span>
+        <select id="mode-select">
+          <option value="booklet" selected>Booklet (auto two-sided)</option>
+          <option value="manual">Booklet (manual two-sided)</option>
+          <option value="sequential">2-up (single-sided)</option>
+        </select>
+      </label>
+
+      <label class="tool-field">
+        <span>Paper</span>
+        <select id="paper-select">
+          <option value="letter" selected>US Letter</option>
+          <option value="a4">A4</option>
+        </select>
+      </label>
+
+      <label class="tool-check">
+        <input id="fold-guide-toggle" type="checkbox" checked />
+        <span>Fold guide</span>
+      </label>
+
+      <label class="tool-check">
+        <input id="page-numbers-toggle" type="checkbox" checked />
+        <span>Page numbers</span>
+      </label>
+
+      <button id="print-btn" class="print-primary-btn" type="button">🖨️ Print booklet</button>
+    </div>
+  </header>
+
+  <section id="print-tips" class="print-tips no-print" aria-live="polite"></section>
+
+  <!-- Two-step helper for single-sided / manual-duplex printers (e.g. HP LaserJet M15w) -->
+  <section id="manual-panel" class="manual-panel no-print hidden" aria-label="Manual two-sided printing steps">
+    <div class="manual-steps">
+      <div id="step-fronts-card" class="manual-step-card active" role="button" tabindex="0">
+        <div class="manual-step-head">
+          <span class="step-badge">Step 1</span>
+          <strong class="step-title">Print fronts</strong>
+          <span id="fronts-done-pill" class="step-done-pill hidden">✓ Sent</span>
+        </div>
+        <p id="fronts-desc" class="step-desc">
+          Print in <strong>Landscape</strong> with <strong>"Print on both sides" OFF</strong>.
+        </p>
+        <button id="print-fronts-btn" class="manual-step-btn" type="button">🖨️ Print fronts</button>
+      </div>
+
+      <div class="manual-flip-callout">
+        <div class="flip-icon" aria-hidden="true">🔄</div>
+        <div class="flip-text">
+          <strong>Re-insert stack</strong>
+          <span>Take the printed stack straight off the output tray and slide it into the paper tray (<strong>blank side up</strong>, don't rotate).</span>
+        </div>
+      </div>
+
+      <div id="step-backs-card" class="manual-step-card" role="button" tabindex="0">
+        <div class="manual-step-head">
+          <span class="step-badge">Step 2</span>
+          <strong class="step-title">Print backs</strong>
+          <span id="backs-done-pill" class="step-done-pill hidden">✓ Sent</span>
+        </div>
+        <p id="backs-desc" class="step-desc">
+          Keep <strong>"Print on both sides" OFF</strong>, then stack &amp; fold in half!
+        </p>
+        <button id="print-backs-btn" class="manual-step-btn" type="button">🖨️ Print backs</button>
+      </div>
+    </div>
+
+    <div class="manual-options">
+      <label class="tool-check" title="Face-down output trays (like HP LaserJet M15w) leave the last sheet on top, so reversing backs avoids manual reordering">
+        <input id="reverse-backs-toggle" type="checkbox" checked />
+        <span>Reverse back order (for top-output trays)</span>
+      </label>
+      <label class="tool-check" title="Use this if your printer feeds the back side upside-down">
+        <input id="rotate-backs-toggle" type="checkbox" />
+        <span>Rotate backs 180°</span>
+      </label>
+    </div>
+  </section>
+
+  <main id="sheets-stage" class="sheets-stage">
+    <p class="loading-msg no-print">Building your foldable booklet…</p>
+  </main>
+
+  <script src="/static/print.js"></script>
+</body>
+</html>

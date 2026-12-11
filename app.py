@@ -32,6 +32,7 @@ except ImportError:  # pragma: no cover - surfaced clearly at runtime
     genai = None
     types = None
 
+import booklet
 import phonics
 import phonics_matcher
 import tts_hints
@@ -734,6 +735,28 @@ def api_get_story(story_id):
     if not data:
         return jsonify({"error": "not found"}), 404
     return jsonify(data)
+
+
+@app.route("/api/stories/<story_id>/booklet")
+def api_get_story_booklet(story_id):
+    """Return landscape half-fold booklet (or 2-up sequential) print layout."""
+    data = load_story(story_id)
+    if not data:
+        return jsonify({"error": "not found"}), 404
+    mode = request.args.get("mode", "booklet")
+    level_id = data.get("level")
+    level_label = LEVELS[level_id]["label"] if level_id in LEVELS else None
+    return jsonify(
+        booklet.build_print_layout(data, mode=mode, level_label=level_label)
+    )
+
+
+@app.route("/print/<story_id>")
+def print_story(story_id):
+    """Serve the printable landscape booklet preview page for a story."""
+    if not load_story(story_id):
+        return jsonify({"error": "not found"}), 404
+    return send_from_directory(STATIC_DIR, "print.html")
 
 
 @app.route("/stories/<story_id>/<path:filename>")
